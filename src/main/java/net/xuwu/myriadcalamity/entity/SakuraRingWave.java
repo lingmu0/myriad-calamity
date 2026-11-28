@@ -109,7 +109,7 @@ public final class SakuraRingWave extends Entity {
 
         LivingEntity owner = resolveOwner(sl);
         for (LivingEntity target : sl.getEntitiesOfClass(LivingEntity.class, search)) {
-            if (!target.isAlive() || target.isSpectator() || target instanceof DivineDragon) continue;
+            if (!target.isAlive() || target.isSpectator() || DivineDragon.isDragonOrPart(target)) continue;
             if (ownerId != null && ownerId.equals(target.getUUID())) continue;
             if (hitEntities.contains(target.getUUID())) continue;
 

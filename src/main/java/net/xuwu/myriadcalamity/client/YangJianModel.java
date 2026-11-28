@@ -29,15 +29,13 @@ import org.joml.Vector3f;
 
 /** The approved Blockbench model, with its complete articulated rig and baked combat keyframes. */
 public final class YangJianModel {
-    private record Face(float[][] vertices,float[] normal,boolean glow) {}
     private static final class Bone {
         String name;
         float[] pivot,baseRotation;
         float[] position={0,0,0},rotation={0,0,0},scale={1,1,1};
-        final List<Face> faces=new ArrayList<>();
+        BossGeoMesh mesh;
         final List<Bone> children=new ArrayList<>();
     }
-    private record Clip(float length,boolean loop,Map<String,Map<String,float[][]>> channels) {}
     private record RenderPose(Map<String,AnimationPlayback.Pose> joints,boolean weaponHidden,float eyeGlow,
                               int selectedWeapon,float weaponGrowth,float weaponLength) {}
     private final List<Bone> roots=new ArrayList<>();
@@ -45,14 +43,14 @@ public final class YangJianModel {
     private final Map<String,YangJianArmKinematics> armJoints=new HashMap<>();
     private static final Set<String> BOUNDED_ARM_JOINTS=Set.of("left_arm","left_forearm","left_hand",
         "right_arm","right_forearm","right_hand");
-    private final Map<String,Clip> clips=new HashMap<>();
+    private final BossGeoAnimations clips = new BossGeoAnimations("yang_jian");
     private final List<Bone> weaponPath=new ArrayList<>();
     private final List<Bone> headPath=new ArrayList<>();
     private final Map<YangJian,AnimationPlayback> playback=new WeakHashMap<>();
     private final YangJianWeapons weapons;
     private final float[] thirdEye,spearTip;
     private final float eyeU,eyeV;
-    private Clip currentClip;
+    private BossGeoAnimations.Clip currentClip;
     private float currentClipTime;
 
     private final Matrix4f heldWeaponTransform=new Matrix4f();
@@ -79,23 +77,6 @@ public final class YangJianModel {
             armJoints.put(side+"_forearm",new YangJianArmKinematics(bones.get(side+"_forearm").pivot,bones.get(side+"_hand").pivot));
         for(Bone root:roots)if(findPath(root,"weapon",weaponPath))break;
         for(Bone root:roots)if(findPath(root,"head",headPath))break;
-        // GeckoLib scans every JSON under animations/ on reload, so custom clip data lives separately.
-        read(resources,"boss_animations/yang_jian.json").getAsJsonObject("clips").entrySet().forEach(entry->{
-            JsonObject data=entry.getValue().getAsJsonObject();
-            Map<String,Map<String,float[][]>> channels=new HashMap<>();
-            data.getAsJsonObject("bones").entrySet().forEach(b->{
-                if(!bones.containsKey(b.getKey()))throw new IllegalStateException("Unknown Yang Jian animation bone "+b.getKey());
-                Map<String,float[][]> tracks=new HashMap<>();
-                b.getValue().getAsJsonObject().entrySet().forEach(c->{
-                    JsonArray keys=c.getValue().getAsJsonArray();
-                    float[][] values=new float[keys.size()][];
-                    for(int i=0;i<values.length;i++)values[i]=array(keys.get(i).getAsJsonArray());
-                    tracks.put(c.getKey(),values);
-                });
-                channels.put(b.getKey(),tracks);
-            });
-            clips.put(entry.getKey(),new Clip(data.get("length").getAsFloat(),data.get("loop").getAsBoolean(),channels));
-        });
     }
 
     private static JsonObject read(ResourceManager resources,String path) {
@@ -118,11 +99,7 @@ public final class YangJianModel {
         b.name=data.get("name").getAsString();
         b.pivot=array(data.getAsJsonArray("pivot"));
         b.baseRotation=array(data.getAsJsonArray("rotation"));
-        for(JsonElement entry:data.getAsJsonArray("faces")) {
-            JsonObject f=entry.getAsJsonObject();float[][] vertices=new float[4][];
-            for(int i=0;i<4;i++)vertices[i]=array(f.getAsJsonArray("v").get(i).getAsJsonArray());
-            b.faces.add(new Face(vertices,array(f.getAsJsonArray("n")),f.get("glow").getAsBoolean()));
-        }
+        b.mesh = new BossGeoMesh(b.name, data.getAsJsonArray("faces"));
         for(JsonElement child:data.getAsJsonArray("children"))b.children.add(bone(child.getAsJsonObject()));
         if(bones.put(b.name,b)!=null)throw new IllegalStateException("Duplicate Yang Jian bone "+b.name);
         return b;
@@ -199,15 +176,15 @@ public final class YangJianModel {
             time=(action==YangJian.THROW && elapsed>=50?elapsed-50:
                 action==YangJian.THROW && elapsed>=44?elapsed-44:elapsed)/20F;
         }
-        Clip clip=clips.get(name);
+        BossGeoAnimations.Clip clip=clips.get(name);
         if(clip==null)throw new IllegalStateException("Missing Yang Jian animation "+name);
         time=clip.loop()?time%clip.length():Math.min(time,clip.length());
         currentClip=clip;
         currentClipTime=time;
         Map<String,AnimationPlayback.Pose> sampled=new HashMap<>(bones.size());
         for(Bone b:bones.values()) {
-            Map<String,float[][]> channels=clip.channels().getOrDefault(b.name,Map.of());
-            float[] rotation=AnimationTrack.sample(channels.get("rotation"),time,0);
+            AnimationPlayback.Pose frame = clip.sample(b.name, time);
+            float[] rotation=frame.rotation();
             YangJianArmKinematics joint=armJoints.get(b.name);
             if(joint!=null) {
                 // Skill changes blend forward flexion/carry/twist, not unrelated
@@ -220,8 +197,7 @@ public final class YangJianModel {
                 float yawLimit=boss.phase()==3?55:boss.isApproaching()?12:25;
                 rotation[1]+=Mth.clamp(headYaw,-yawLimit,yawLimit);
             }
-            sampled.put(b.name,new AnimationPlayback.Pose(AnimationTrack.sample(channels.get("position"),time,0),
-                rotation,AnimationTrack.sample(channels.get("scale"),time,1)));
+            sampled.put(b.name,new AnimationPlayback.Pose(frame.position(), rotation, frame.scale()));
         }
         float blend=name.startsWith("step_approach")?0
             :name.equals("thrust") || name.equals("counter")?1
@@ -375,7 +351,7 @@ public final class YangJianModel {
 
     /** Samples the authored axe pose so the lightning trail follows the actual blade. */
     public Vec3 transitionWeaponPoint(float tick,float bodyYaw,float x,float y,float z) {
-        Clip clip=clips.get("transition");
+        BossGeoAnimations.Clip clip=clips.get("transition");
         return weaponPoint(sampleWeapon(clip,Mth.clamp(tick/20F,0,clip.length())),bodyYaw,
             x,y,z,(float)YangJianTransition.weaponScale(tick));
     }
@@ -398,13 +374,11 @@ public final class YangJianModel {
             weaponPoint(transform,bodyYaw,x,y,z,1));
     }
 
-    private Matrix4f sampleWeapon(Clip clip,float time) {
+    private Matrix4f sampleWeapon(BossGeoAnimations.Clip clip,float time) {
         Matrix4f transform=new Matrix4f();
         for(Bone bone:weaponPath) {
-            Map<String,float[][]> channels=clip.channels().getOrDefault(bone.name,Map.of());
-            float[] position=AnimationTrack.sample(channels.get("position"),time,0);
-            float[] rotation=AnimationTrack.sample(channels.get("rotation"),time,0);
-            float[] scale=AnimationTrack.sample(channels.get("scale"),time,1);
+            AnimationPlayback.Pose frame = clip.sample(bone.name, time);
+            float[] position=frame.position(), rotation=frame.rotation(), scale=frame.scale();
             transform.translate((bone.pivot[0]+position[0])/16F,(bone.pivot[1]+position[1])/16F,
                 (bone.pivot[2]+position[2])/16F)
                 .rotate(new Quaternionf().rotationZYX((bone.baseRotation[2]+rotation[2])*Mth.DEG_TO_RAD,
@@ -429,10 +403,7 @@ public final class YangJianModel {
         AnimationPlayback.Pose joint=frame.joints().get(b.name);
         float[] position=joint.position(),rotation=joint.rotation(),scale=joint.scale();
         pose.pushPose();
-        pose.translate((b.pivot[0]+position[0])/16F,(b.pivot[1]+position[1])/16F,(b.pivot[2]+position[2])/16F);
-        pose.mulPose(new Quaternionf().rotationZYX((b.baseRotation[2]+rotation[2])*Mth.DEG_TO_RAD,
-            (b.baseRotation[1]+rotation[1])*Mth.DEG_TO_RAD,(b.baseRotation[0]+rotation[0])*Mth.DEG_TO_RAD));
-        pose.scale(scale[0],scale[1],scale[2]);
+        b.mesh.transform(pose, b.pivot, b.baseRotation, position, rotation, scale);
         if(weapon && frame.weaponLength()!=1F)pose.scale(1F,frame.weaponLength(),1F);
         if(weapon && frame.selectedWeapon()>0) {
             float growth=frame.weaponGrowth();
@@ -454,9 +425,6 @@ public final class YangJianModel {
     }
 
     private static void drawFaces(Bone b,PoseStack pose,VertexConsumer buffer,int light,int overlay,int color) {
-        for(Face face:b.faces)for(float[] v:face.vertices())
-            buffer.addVertex(pose.last(),v[0]/16F,v[1]/16F,v[2]/16F).setColor(color).setUv(v[3],v[4])
-                .setOverlay(overlay).setLight(face.glow()?15728880:light)
-                .setNormal(pose.last(),face.normal()[0],face.normal()[1],face.normal()[2]);
+        b.mesh.draw(pose, buffer, light, overlay, color, false, true);
     }
 }

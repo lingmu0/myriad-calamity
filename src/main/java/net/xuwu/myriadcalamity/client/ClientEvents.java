@@ -58,6 +58,7 @@ public final class ClientEvents {
         event.registerEntityRenderer(MyriadCalamity.YANG_JIAN_HAZARD.get(),YangJianHazardRenderer::new);
 
         event.registerEntityRenderer(MyriadCalamity.DIVINE_DRAGON.get(),DivineDragonRenderer::new);
+        event.registerEntityRenderer(MyriadCalamity.DIVINE_DRAGON_PART.get(),net.minecraft.client.renderer.entity.NoopRenderer::new);
         event.registerEntityRenderer(MyriadCalamity.SAKURA_WIND_BLADE.get(),SakuraWindBladeRenderer::new);
         event.registerEntityRenderer(MyriadCalamity.DIVINE_THUNDER_HAZARD.get(),DivineThunderHazardRenderer::new);
         event.registerEntityRenderer(MyriadCalamity.SAKURA_RING_WAVE.get(),SakuraRingWaveRenderer::new);

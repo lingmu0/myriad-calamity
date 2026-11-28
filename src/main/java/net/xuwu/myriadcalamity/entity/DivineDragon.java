@@ -6,8 +6,10 @@ import net.minecraft.world.level.storage.ValueInput;
 import net.minecraft.world.level.storage.ValueOutput;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.Random;
 import java.util.UUID;
 import net.minecraft.core.BlockPos;
@@ -28,6 +30,7 @@ import net.minecraft.tags.DamageTypeTags;
 import net.minecraft.util.Mth;
 import net.minecraft.world.BossEvent;
 import net.minecraft.world.damagesource.DamageSource;
+import net.minecraft.world.damagesource.DamageType;
 import net.minecraft.world.damagesource.DamageTypes;
 import net.minecraft.world.effect.MobEffectInstance;
 import net.minecraft.world.effect.MobEffects;
@@ -36,6 +39,8 @@ import net.minecraft.world.entity.EntityDimensions;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.LightningBolt;
 import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.Mob;
+import net.minecraft.world.entity.MoverType;
 import net.minecraft.world.entity.Pose;
 import net.minecraft.world.entity.ai.attributes.AttributeSupplier;
 import net.minecraft.world.entity.ai.attributes.Attributes;
@@ -44,7 +49,6 @@ import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
-import net.neoforged.neoforge.entity.PartEntity;
 import net.xuwu.myriadcalamity.MyriadCalamity;
 import net.xuwu.myriadcalamity.config.MyriadConfig;
 import net.xuwu.myriadcalamity.world.CloudWeather;
@@ -58,7 +62,7 @@ import net.xuwu.myriadcalamity.world.CloudWeather;
  *   - Phase 2 (Tempest of Heaven, <= 50% HP): Combo Chains, Twin-Moon Low/High Boomerang Slash,
  *     Wandering Cloud-Sea Tornadoes (core hazard + benign outer updraft ring), Sky-Filling Thunder Cataclysm,
  *     higher-cadence Sky-Bite Grab Throws, and a 20% HP Finale (Seven-Branch Heaven's Judgment).
- *   - Counterplay Loop: 5 O(1) animation-synced DragonPart hitboxes (head/neck/chest/mid_body/lower_body);
+ *   - Counterplay Loop: Animation-synced living hitboxes along the head, neck and body;
  *     head weakpoint damage (1.35x) accumulates Stagger to trigger a 4.5s Stagger Collapse (1.6x).
  *   - Solemn 6-second neck-droop and sakura-ash dissolve farewell at 0 HP (no execution).
  */
@@ -110,12 +114,13 @@ public final class DivineDragon extends Monster {
         BossEvent.BossBarColor.WHITE,
         BossEvent.BossBarOverlay.NOTCHED_10);
 
-    private final DragonPart headPart;
-    private final DragonPart neckPart;
-    private final DragonPart chestPart;
-    private final DragonPart midBodyPart;
-    private final DragonPart lowerPart;
-    private final DragonPart[] parts;
+    private final DragonPart[] parts = new DragonPart[5];
+    private Vec3 headOffset = Vec3.ZERO;
+    private final Set<RangedStrike> strikesThisTick = new HashSet<>();
+    private long lastStrikeTick = Long.MIN_VALUE;
+
+    private record RangedStrike(Entity direct, DamageType type) {}
+
     private final double[] anchorBuf = new double[3];
 
     private BlockPos arenaCenter;
@@ -155,22 +160,6 @@ public final class DivineDragon extends Monster {
         super(type, level);
         this.xpReward = 250;
         this.setNoGravity(true);
-        // 5 animation-synced multi-part hitboxes locked 1:1 to baked forward kinematics (HEAD..LOWER_BODY)
-        this.headPart = new DragonPart(this, "head", 11.0F, 9.5F, 1.35F);
-        this.neckPart = new DragonPart(this, "neck", 9.5F, 11.0F, 1.10F);
-        this.chestPart = new DragonPart(this, "chest", 13.5F, 15.0F, 1.0F);
-        this.midBodyPart = new DragonPart(this, "mid_body", 13.5F, 14.0F, 0.95F);
-        this.lowerPart = new DragonPart(this, "lower_body", 14.0F, 13.0F, 0.90F);
-        this.parts = new DragonPart[]{headPart, neckPart, chestPart, midBodyPart, lowerPart};
-        setId(ENTITY_COUNTER.getAndAdd(parts.length + 1) + 1);
-    }
-
-    @Override
-    public void setId(int id) {
-        super.setId(id);
-        if (parts != null) {
-            for (int i = 0; i < parts.length; i++) parts[i].setId(id + i + 1);
-        }
     }
 
     public static AttributeSupplier.Builder attributes() {
@@ -259,6 +248,9 @@ public final class DivineDragon extends Monster {
             // Hold pose 0 while concealed in the storm, then play the skyward roar right as the white flash reveals the boss!
             return DivineDragonMath.introRoarAnimSeconds(clampedAct);
         }
+        if (action == STAGGER_COLLAPSE) {
+            return DivineDragonMath.staggerAnimationSeconds(clampedAct);
+        }
         if (action == SKY_BITE_THROW && grabState == GRAB_WHIFF && clampedAct > 42.0F) {
             float whiffProgress = Mth.clamp((clampedAct - 42.0F) / 48.0F, 0.0F, 1.0F);
             return whiffProgress < 0.55F
@@ -294,7 +286,7 @@ public final class DivineDragon extends Monster {
         return entityData.get(DATA_BREATH_RADIUS);
     }
     public Vec3 headWorldOffset() {
-        return headPart.getBoundingBox().getCenter().subtract(position());
+        return headOffset;
     }
 
     private void syncGrabInfo(int state) {
@@ -344,19 +336,13 @@ public final class DivineDragon extends Monster {
         }
     }
 
-    @Override
-    public boolean isMultipartEntity() {
-        return true;
-    }
-
-    @Override
-    public PartEntity<?>[] getParts() {
-        return parts;
+    static boolean isDragonOrPart(Entity entity) {
+        return entity instanceof DivineDragon || entity instanceof DragonPart;
     }
 
     @Override
     public boolean isPickable() {
-        // Arrows & raycasts resolve cleanly against the 5 animation-synced DragonPart hitboxes (no ghost root box).
+        // Only the animated body is a physical target.
         return false;
     }
 
@@ -398,6 +384,9 @@ public final class DivineDragon extends Monster {
     @Override
     public void remove(RemovalReason reason) {
         releaseGrabbedTarget(true);
+        for (DragonPart part : parts) {
+            if (part != null) part.discard();
+        }
         super.remove(reason);
     }
 
@@ -411,7 +400,7 @@ public final class DivineDragon extends Monster {
         if (level().isClientSide()) {
             // Smooth continuous float yaw isolated from Minecraft's 1.4-deg byte-quantized yaw packets
             float targetYaw = entityData.get(DATA_TARGET_YAW);
-            if (!clientYawInit) {
+            if (!clientYawInit || (action() == SKY_BITE_THROW && grabState() == GRAB_TELEGRAPH)) {
                 clientYawInit = true;
                 clientYaw = targetYaw;
                 clientPrevYaw = targetYaw;
@@ -466,7 +455,7 @@ public final class DivineDragon extends Monster {
         int curAct = action();
         boolean lockYaw = (curAct == STAGGER_COLLAPSE)
             || (curAct == SWEEPING_GALE_BREATH && actionTick >= 12)
-            || (curAct == SKY_BITE_THROW && actionTick >= 24);
+            || curAct == SKY_BITE_THROW;
         if (!lockYaw) {
             if (target != null) {
                 faceTargetSmoothly(target);
@@ -488,7 +477,7 @@ public final class DivineDragon extends Monster {
 
         // High-priority Phase 2 Transition (triggered safely once current grab finishes or immediately from IDLE)
         if (!phase2Triggered && getHealth() <= getMaxHealth() * DivineDragonMath.PHASE2_HEALTH_THRESHOLD
-                && grabbedTargetId == null && curAct != SKY_BITE_THROW) {
+                && grabbedTargetId == null && curAct != SKY_BITE_THROW && curAct != STAGGER_COLLAPSE) {
             triggerPhase2();
             return;
         }
@@ -615,30 +604,30 @@ public final class DivineDragon extends Monster {
             SoundSource.HOSTILE, 6.2F, pitch);
     }
 
-    /** O(1) zero-allocation animation-synced multi-part hitbox sync across all 22 Sekiro clips (<200 ns/tick). */
     private void updatePartPositions() {
         boolean dissolving = isDissolving();
         int act = dissolving ? DEATH_DISSOLVE : action();
         String clip = clipNameForAction(act);
-        float tSec = animationTimeSeconds(act, grabState(), actionAge(0.0F), tickCount, dissolving, dissolveAge(0.0F));
-        double bx = getX();
-        double by = getY();
-        double bz = getZ();
-        for (int i = 0; i < parts.length; i++) {
-            DivineDragonHitboxes.sampleWorld(clip, tSec, i, bx, by, bz, yBodyRot, anchorBuf);
-            DragonPart p = parts[i];
-            placePart(p, anchorBuf[0], anchorBuf[1] - p.getBbHeight() * 0.5, anchorBuf[2]);
-        }
-    }
+        float time = animationTimeSeconds(act, grabState(), actionAge(0.0F), tickCount, dissolving, dissolveAge(0.0F));
+        ServerLevel server = level() instanceof ServerLevel sl ? sl : null;
+        int count = server == null ? 1 : parts.length;
+        for (int i = 0; i < count; i++) {
+            DivineDragonHitboxes.sampleWorld(clip, time, i, getX(), getY(), getZ(), yBodyRot, anchorBuf);
+            if (i == DivineDragonHitboxes.HEAD) {
+                headOffset = new Vec3(anchorBuf[0] - getX(), anchorBuf[1] - getY(), anchorBuf[2] - getZ());
+            }
+            if (server == null || dissolving) continue;
 
-    private static void placePart(DragonPart part, double x, double y, double z) {
-        part.xo = part.getX();
-        part.yo = part.getY();
-        part.zo = part.getZ();
-        part.xOld = part.xo;
-        part.yOld = part.yo;
-        part.zOld = part.zo;
-        part.setPos(x, y, z);
+            DragonPart part = parts[i];
+            boolean spawn = part == null || part.isRemoved();
+            if (spawn) {
+                part = new DragonPart(MyriadCalamity.DIVINE_DRAGON_PART.get(), server);
+                part.bind(this, i);
+            }
+            part.setPos(anchorBuf[0], anchorBuf[1] - part.getBbHeight() * 0.5, anchorBuf[2]);
+            part.syncHealth(this);
+            if (spawn && server.addFreshEntity(part)) parts[i] = part;
+        }
     }
 
     /** Enforces the 38-block absolute wind exclusion barrier (temporarily exempting an active Sky-Bite grab victim). */
@@ -650,7 +639,7 @@ public final class DivineDragon extends Monster {
         AABB zone = new AABB(cx - scanR, getY() - 36.0, cz - scanR, cx + scanR, getY() + 80.0, cz + scanR);
 
         for (LivingEntity entity : serverLevel.getEntitiesOfClass(LivingEntity.class, zone)) {
-            if (entity == this || entity instanceof DivineDragon || !entity.isAlive() || entity.isSpectator()) continue;
+            if (isDragonOrPart(entity) || !entity.isAlive() || entity.isSpectator()) continue;
             if (grabbedTargetId != null && grabbedTargetId.equals(entity.getUUID())) continue;
             if (entity instanceof Player p && p.getAbilities().instabuild && p.getAbilities().flying) continue;
 
@@ -1167,7 +1156,7 @@ public final class DivineDragon extends Monster {
         }
         float dmg = MyriadConfig.scaleDivineDragonDamage(4.0F);
         // Spawn ALL 3x spirit-swords at once in 3 revolving rings around the dragon;
-        // Waves 0, 1, 2 lock onto the target's CURRENT position and fire sequentially!
+        // Rings fire in sequence. Each volley covers the live target and its flanks.
         for (int wave = 0; wave < DivineDragonMath.FEATHER_WAVES; wave++) {
             for (int slot = 0; slot < perWaveCount; slot++) {
                 SakuraFeatherBlade sword = SakuraFeatherBlade.createOrbiting(
@@ -1202,7 +1191,7 @@ public final class DivineDragon extends Monster {
         AABB search = new AABB(getX() - 90.0, ground - 2.0, getZ() - 90.0, getX() + 90.0, my + 6.0, getZ() + 90.0);
         float dmg = MyriadConfig.scaleDivineDragonDamage(6.0F);
         for (LivingEntity e : sl.getEntitiesOfClass(LivingEntity.class, search)) {
-            if (e == this || e instanceof DivineDragon || !e.isAlive() || e.isSpectator()) continue;
+            if (isDragonOrPart(e) || !e.isAlive() || e.isSpectator()) continue;
             if (DivineDragonMath.straightDiagonalBreathHits(
                     mx, my, mz, ex, ey, ez, ground,
                     DivineDragonMath.GALE_BREATH_BEAM_RADIUS,
@@ -1248,25 +1237,20 @@ public final class DivineDragon extends Monster {
 
         if (t == 1) {
             playBossSound(MyriadCalamity.DIVINE_DRAGON_COIL.get(), 7.8F, naturalPitch());
-            updateGrabCorridorAim(cx, cz, target);
+            lockGrabCorridor(cx, cz, target);
+            setYRot(grabCorridorYaw);
+            yBodyRot = grabCorridorYaw;
+            yHeadRot = grabCorridorYaw;
+            entityData.set(DATA_TARGET_YAW, grabCorridorYaw);
             syncGrabInfo(GRAB_TELEGRAPH);
         }
 
         int gs = grabState();
 
-        // Phase 1: Wide straight corridor tracks target until t=24, then locks so player can sidestep laterally (t=24..38)
+        // The warning and the bite use the direction sampled at the start of the windup.
         if (gs == GRAB_TELEGRAPH) {
-            if (t <= 24) {
-                updateGrabCorridorAim(cx, cz, target);
-                syncGrabInfo(GRAB_TELEGRAPH);
-            }
             if (t == 24) {
                 playBossSound(MyriadCalamity.DIVINE_DRAGON_ATTACK_ROAR.get(), 8.2F, 0.92F);
-                // Snap facing squarely down the locked straight grab corridor
-                setYRot(grabCorridorYaw);
-                yBodyRot = grabCorridorYaw;
-                yHeadRot = grabCorridorYaw;
-                entityData.set(DATA_TARGET_YAW, grabCorridorYaw);
             }
             if (t >= 38 && t <= 41) {
                 LivingEntity victim = findBiteCorridorVictim(sl, cx, cz, ground, target);
@@ -1364,7 +1348,7 @@ public final class DivineDragon extends Monster {
         }
     }
 
-    private void updateGrabCorridorAim(double cx, double cz, LivingEntity target) {
+    private void lockGrabCorridor(double cx, double cz, LivingEntity target) {
         if (target != null) {
             grabCorridorYaw = (float) (Math.atan2(-(target.getX() - cx), target.getZ() - cz) * (180.0 / Math.PI));
             double[] clamped = DivineDragonMath.clampIntoRing(cx, cz, target.getX(), target.getZ(),
@@ -1395,7 +1379,7 @@ public final class DivineDragon extends Monster {
         double scan = DivineDragonMath.GRAB_CORRIDOR_MAX_RANGE + 8.0;
         AABB box = new AABB(cx - scan, ground - 2.0, cz - scan, cx + scan, ground + 10.0, cz + scan);
         for (LivingEntity e : sl.getEntitiesOfClass(LivingEntity.class, box)) {
-            if (e == this || e instanceof DivineDragon || !e.isAlive() || e.isSpectator()) continue;
+            if (isDragonOrPart(e) || !e.isAlive() || e.isSpectator()) continue;
             if (e instanceof Player p && p.isCreative()) continue;
             if (DivineDragonMath.biteCorridorHits(cx, cz, ground, fx, fz,
                     DivineDragonMath.GRAB_CORRIDOR_MIN_RANGE, DivineDragonMath.GRAB_CORRIDOR_MAX_RANGE,
@@ -1489,7 +1473,7 @@ public final class DivineDragon extends Monster {
         AABB box = new AABB(cx - 78.0, floor - 2.0, cz - 78.0, cx + 78.0, floor + 32.0, cz + 78.0);
         float dmg = MyriadConfig.scaleDivineDragonDamage(6.5F);
         for (LivingEntity e : serverLevel.getEntitiesOfClass(LivingEntity.class, box)) {
-            if (e == this || e instanceof DivineDragon || !e.isAlive() || e.isSpectator()) continue;
+            if (isDragonOrPart(e) || !e.isAlive() || e.isSpectator()) continue;
             Vec3 away = new Vec3(e.getX() - cx, 0, e.getZ() - cz);
             double d = away.length();
             if (d < 1e-3 || d > 72.0) continue;
@@ -1551,10 +1535,10 @@ public final class DivineDragon extends Monster {
 
     public boolean hurtPart(ServerLevel server, DragonPart part, DamageSource source, float amount) {
         if (isDissolving() || isIntroConcealed()) return false;
-        float mult = (part == headPart && action() == STAGGER_COLLAPSE) ? 1.60F : part.damageMultiplier;
+        float mult = (part.segment() == DivineDragonHitboxes.HEAD && action() == STAGGER_COLLAPSE) ? 1.60F : part.damageMultiplier();
         float scaled = amount * mult;
-        boolean ok = super.hurtServer(server, source, scaled);
-        if (ok && part == headPart && level() instanceof ServerLevel sl) {
+        boolean ok = hurtServer(server, source, scaled);
+        if (ok && part.segment() == DivineDragonHitboxes.HEAD && level() instanceof ServerLevel sl) {
             sl.playSound(null, part.getX(), part.getY(), part.getZ(),
                 SoundEvents.EXPERIENCE_ORB_PICKUP, SoundSource.HOSTILE, 1.2F, action() == STAGGER_COLLAPSE ? 1.55F : 1.35F);
             sl.sendParticles(ParticleTypes.CRIT, part.getX(), part.getY() + 1.5, part.getZ(),
@@ -1584,7 +1568,20 @@ public final class DivineDragon extends Monster {
                 || source.is(DamageTypes.LIGHTNING_BOLT)) {
             return false;
         }
-        return super.hurtServer(server, source, amount);
+        Entity direct = source.getDirectEntity();
+        if (direct == null || direct instanceof LivingEntity) return super.hurtServer(server, source, amount);
+
+        // Area scans can see several pieces in the same tick. One ranged source hits the shared pool once.
+        long tick = level().getGameTime();
+        if (tick != lastStrikeTick) {
+            strikesThisTick.clear();
+            lastStrikeTick = tick;
+        }
+        RangedStrike strike = new RangedStrike(direct, source.type());
+        if (strikesThisTick.contains(strike)) return false;
+        boolean damaged = super.hurtServer(server, source, amount);
+        if (damaged) strikesThisTick.add(strike);
+        return damaged;
     }
 
     @Override
@@ -1767,6 +1764,11 @@ public final class DivineDragon extends Monster {
         tag.putInt("ActionTick", actionTick);
         tag.putInt("DissolveTick", dissolveTick);
         tag.putFloat("TargetYaw", entityData.get(DATA_TARGET_YAW));
+        if (action() == SKY_BITE_THROW && grabState() == GRAB_TELEGRAPH) {
+            tag.putBoolean("GrabWarning", true);
+            tag.putDouble("GrabLockX", grabLockX);
+            tag.putDouble("GrabLockZ", grabLockZ);
+        }
         tag.putBoolean("DissolveComplete", dissolveComplete);
     }
 
@@ -1787,55 +1789,152 @@ public final class DivineDragon extends Monster {
         actionTick = tag.getIntOr("ActionTick", 0);
         dissolveTick = tag.getIntOr("DissolveTick", 0);
         entityData.set(DATA_TARGET_YAW, tag.getFloatOr("TargetYaw", 0F));
+        if (action() == SKY_BITE_THROW) {
+            if (tag.getBooleanOr("GrabWarning", false)) {
+                grabCorridorYaw = entityData.get(DATA_TARGET_YAW);
+                setYRot(grabCorridorYaw);
+                yBodyRot = grabCorridorYaw;
+                yHeadRot = grabCorridorYaw;
+                grabLockX = tag.getDoubleOr("GrabLockX", 0.0);
+                grabLockZ = tag.getDoubleOr("GrabLockZ", 0.0);
+                syncGrabInfo(GRAB_TELEGRAPH);
+            } else {
+                // An unrecorded grab has no victim or warning to resume.
+                entityData.set(DATA_ACTION, IDLE);
+                actionTick = 0;
+            }
+        }
         startTimesSynced = false;
         dissolveComplete = tag.getBooleanOr("DissolveComplete", false);
         bossBar.setVisible(!isIntroConcealed());
     }
 
-    public static final class DragonPart extends PartEntity<DivineDragon> {
-        public final String partName;
-        public final float damageMultiplier;
-        private final EntityDimensions size;
+    /** A tracked living target for weapons and spells, with damage forwarded to the dragon. */
+    public static final class DragonPart extends Mob {
+        private static final EntityDataAccessor<Integer> OWNER_ID =
+            SynchedEntityData.defineId(DragonPart.class, EntityDataSerializers.INT);
+        private static final EntityDataAccessor<Integer> SEGMENT =
+            SynchedEntityData.defineId(DragonPart.class, EntityDataSerializers.INT);
+        private static final EntityDimensions[] SIZES = {
+            EntityDimensions.scalable(11.0F, 9.5F),
+            EntityDimensions.scalable(9.5F, 11.0F),
+            EntityDimensions.scalable(13.5F, 15.0F),
+            EntityDimensions.scalable(13.5F, 14.0F),
+            EntityDimensions.scalable(14.0F, 13.0F)
+        };
+        private static final float[] DAMAGE_SCALE = {1.35F, 1.10F, 1.0F, 0.95F, 0.90F};
+        private DivineDragon owner;
 
-        public DragonPart(DivineDragon parent, String name, float width, float height, float damageMultiplier) {
-            super(parent);
-            this.partName = name;
-            this.damageMultiplier = damageMultiplier;
-            this.size = EntityDimensions.scalable(width, height);
-            this.refreshDimensions();
+        public DragonPart(EntityType<? extends DragonPart> type, Level level) {
+            super(type, level);
+            setNoAi(true);
+            setNoGravity(true);
+            setSilent(true);
+            blocksBuilding = false;
+        }
+
+        public static AttributeSupplier.Builder attributes() {
+            return Mob.createMobAttributes().add(Attributes.MAX_HEALTH, MyriadConfig.DEFAULT_DIVINE_DRAGON_HEALTH);
         }
 
         @Override
-        protected void defineSynchedData(SynchedEntityData.Builder builder) {}
+        protected void defineSynchedData(SynchedEntityData.Builder builder) {
+            super.defineSynchedData(builder);
+            builder.define(OWNER_ID, -1);
+            builder.define(SEGMENT, 0);
+        }
+
+        void bind(DivineDragon boss, int segment) {
+            owner = boss;
+            entityData.set(OWNER_ID, boss.getId());
+            entityData.set(SEGMENT, segment);
+            refreshDimensions();
+        }
+
+        void syncHealth(DivineDragon boss) {
+            var maxHealth = getAttribute(Attributes.MAX_HEALTH);
+            if (maxHealth != null && maxHealth.getBaseValue() != boss.getMaxHealth()) {
+                maxHealth.setBaseValue(boss.getMaxHealth());
+            }
+            setHealth(boss.getHealth());
+        }
+
+        private DivineDragon dragon() {
+            if (owner != null) return owner;
+            Entity entity = level().getEntity(entityData.get(OWNER_ID));
+            return entity instanceof DivineDragon boss ? boss : null;
+        }
+
+        private int segment() {
+            return Mth.clamp(entityData.get(SEGMENT), 0, SIZES.length - 1);
+        }
+
+        float damageMultiplier() {
+            return DAMAGE_SCALE[segment()];
+        }
 
         @Override
-        protected void readAdditionalSaveData(ValueInput tag) {}
+        public void onSyncedDataUpdated(EntityDataAccessor<?> key) {
+            super.onSyncedDataUpdated(key);
+            if (SEGMENT.equals(key)) refreshDimensions();
+        }
 
         @Override
-        protected void addAdditionalSaveData(ValueOutput tag) {}
+        protected EntityDimensions getDefaultDimensions(Pose pose) {
+            return entityData == null ? super.getDefaultDimensions(pose) : SIZES[segment()];
+        }
+
+        @Override
+        public void move(MoverType type, Vec3 movement) {
+            // The owner places this segment directly. Keeping normal projectile physics
+            // lets fireball-style projectiles select it as a target.
+        }
+
+        @Override
+        public void tick() {
+            if (level() instanceof ServerLevel && (owner == null || owner.isRemoved())) {
+                discard();
+                return;
+            }
+            setDeltaMovement(Vec3.ZERO);
+            super.tick();
+        }
+
+        private boolean canReceiveHit(DivineDragon boss) {
+            return !isRemoved() && boss != null && boss.isAlive() && !boss.isIntroConcealed() && !boss.isDissolving();
+        }
 
         @Override
         public boolean isPickable() {
-            return !getParent().isIntroConcealed();
+            return canReceiveHit(dragon());
+        }
+
+        @Override
+        public boolean isAttackable() {
+            return isPickable();
         }
 
         @Override
         public boolean hurtServer(ServerLevel server, DamageSource source, float amount) {
-            return !isInvulnerableToBase(source) && getParent().hurtPart(server, this, source, amount);
+            DivineDragon boss = dragon();
+            return canReceiveHit(boss) && boss.hurtPart(server, this, source, amount);
         }
 
         @Override
         public boolean is(Entity entity) {
-            return this == entity || getParent() == entity;
+            return entity != null && (this == entity || dragon() == entity);
         }
 
         @Override
-        public EntityDimensions getDimensions(Pose pose) {
-            return size;
+        public boolean isPushable() {
+            return false;
         }
 
         @Override
-        public boolean shouldBeSaved() {
+        protected void doPush(Entity entity) {}
+
+        @Override
+        public boolean removeWhenFarAway(double distance) {
             return false;
         }
     }
