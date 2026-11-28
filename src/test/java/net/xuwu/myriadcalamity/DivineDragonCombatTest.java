@@ -14,7 +14,16 @@ public final class DivineDragonCombatTest {
         if (!valid) throw new AssertionError(description);
     }
 
+    private static void checkStaggerDuration() {
+        check(DivineDragonMath.STAGGER_DURATION_TICKS == 130, "Stagger is two seconds longer");
+        check(DivineDragonMath.staggerAnimationSeconds(26.0F) == DivineDragonMath.staggerAnimationSeconds(66.0F),
+            "Extended vulnerability holds the downed pose");
+        check(DivineDragonMath.staggerAnimationSeconds(DivineDragonMath.STAGGER_DURATION_TICKS) == 4.5F,
+            "Stagger still plays the authored recovery");
+    }
+
     public static void main(String[] args) {
+        checkStaggerDuration();
         // 1. Absolute wind exclusion barrier (long-range artillery duel enforcement, scaled for 2.25x Sekiro boss)
         DivineDragonMath.PushResult far = DivineDragonMath.computeExclusionPush(0.5, 0.5, 0.5, 52.5);
         check(!far.active() && !far.hardRepel(), "Players beyond the 38.5-block soft edge feel no exclusion push");
@@ -227,14 +236,29 @@ public final class DivineDragonCombatTest {
                 3.5, 4.6, 3.4, 0.5, 141.0, 55.0, 0.3, 1.8),
             "Airborne player directly inside the 3D slanted diagonal beam mid-air (Y=141, Z=55) is accurately hit");
 
-        // 13. 3-Wave Orbiting Everblossom Spirit-Swords (3x spawn at once, 3 sequential wave locks)
+        // 13. 3-Wave Orbiting Everblossom Spirit-Swords (3x spawn at once, synchronized volleys)
         check(DivineDragonMath.FEATHER_WAVES == 3
                 && DivineDragonMath.FEATHER_COUNT_P1 == 36
                 && DivineDragonMath.FEATHER_COUNT_P2 == 48,
             "Feather Barrage spawns 3x spirit-swords at once across 3 orbiting waves (36 P1 / 48 P2)");
-        check(DivineDragonMath.featherWaveLockTick(0) < DivineDragonMath.featherWaveLockTick(1)
-                && DivineDragonMath.featherWaveLockTick(1) < DivineDragonMath.featherWaveLockTick(2),
-            "Orbiting spirit-sword waves lock & fire in 3 distinct sequential volleys");
+        for (int wave = 0; wave < DivineDragonMath.FEATHER_WAVES; wave++) {
+            check(DivineDragonMath.featherWaveReleaseTick(wave) == 20 + wave * 26,
+                "Each ring has one common release tick");
+        }
+        for (int size : new int[]{DivineDragonMath.FEATHER_PER_WAVE_P1, DivineDragonMath.FEATHER_PER_WAVE_P2}) {
+            double previousDistance = 0.0;
+            for (int slot = 0; slot < size; slot += 4) {
+                double left = DivineDragonMath.featherLateralOffset(slot + 1, size);
+                double right = DivineDragonMath.featherLateralOffset(slot + 3, size);
+                check(DivineDragonMath.featherLateralOffset(slot, size) == 0.0
+                        && DivineDragonMath.featherLateralOffset(slot + 2, size) == 0.0,
+                    "Half of the volley pressures the target directly");
+                check(left == -right && right >= 3.0 && right <= 8.0 && right > previousDistance,
+                    "Flanking blades cover distinct mirrored lanes");
+                previousDistance = right;
+            }
+            check(previousDistance == 8.0, "Outermost pair reaches both eight-block flanks");
+        }
         double[] orb0 = DivineDragonMath.featherOrbitOffset(0.0, 0, 0, 12);
         double[] orb2 = DivineDragonMath.featherOrbitOffset(10.0, 2, 3, 12);
         check(Math.hypot(orb0[0], orb0[2]) > 15.0 && orb2[1] > orb0[1],

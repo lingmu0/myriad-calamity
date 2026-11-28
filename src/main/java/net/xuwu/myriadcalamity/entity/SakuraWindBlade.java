@@ -30,6 +30,8 @@ import net.xuwu.myriadcalamity.MyriadCalamity;
  *   2 = Angled fan crescent blade (bullet-hell weave)
  */
 public final class SakuraWindBlade extends Entity {
+    private static final double FLIGHT_SPEED_MULTIPLIER = 1.9;
+
     public static final int MODE_SWEEP = 0;
     public static final int MODE_VERTICAL = 1;
     public static final int MODE_FAN = 2;
@@ -67,15 +69,15 @@ public final class SakuraWindBlade extends Entity {
         blade.ownerId = owner.getUUID();
         blade.damage = damage;
         blade.setPos(pos.x, pos.y, pos.z);
-        blade.setDeltaMovement(velocity);
+        blade.setDeltaMovement(velocity.scale(FLIGHT_SPEED_MULTIPLIER));
         blade.entityData.set(DATA_MODE, mode);
         blade.entityData.set(DATA_WIDTH, width);
         blade.entityData.set(DATA_HEIGHT, height);
         blade.entityData.set(DATA_TILT, tiltDeg);
-        blade.entityData.set(DATA_MAX_AGE, maxAge);
+        blade.entityData.set(DATA_MAX_AGE, (int) Math.ceil(maxAge / FLIGHT_SPEED_MULTIPLIER));
         blade.entityData.set(DATA_START_Y, (float) pos.y);
         blade.entityData.set(DATA_TARGET_Y, (float) targetY);
-        blade.entityData.set(DATA_GLIDE_TICKS, Math.max(0, glideTicks));
+        blade.entityData.set(DATA_GLIDE_TICKS, Math.max(0, (int) Math.ceil(glideTicks / FLIGHT_SPEED_MULTIPLIER)));
         float yaw = (float) (Math.atan2(-velocity.x, velocity.z) * (180.0 / Math.PI));
         blade.setYRot(yaw);
         blade.yRotO = yaw;
@@ -115,12 +117,13 @@ public final class SakuraWindBlade extends Entity {
         } else {
             nextY = getY() + vel.y;
         }
+        Vec3 previous = position();
         setPos(getX() + vel.x, nextY, getZ() + vel.z);
 
         if (level().isClientSide) {
             spawnTrailParticles(vel);
         } else {
-            checkHits(vel);
+            checkHits(previous, vel);
             if (ageTicks >= maxAge()) discard();
         }
     }
@@ -143,39 +146,47 @@ public final class SakuraWindBlade extends Entity {
         }
     }
 
-    private void checkHits(Vec3 vel) {
+    private void checkHits(Vec3 previous, Vec3 vel) {
         if (!(level() instanceof ServerLevel serverLevel)) return;
         double halfW = bladeWidth() * 0.5;
         double halfH = bladeHeight() * 0.5;
-        double halfD = Math.max(1.35, Math.hypot(vel.x, vel.z) * 0.72);
+        double halfD = 1.35;
         double reach = Math.max(halfW, halfH) + 3.0;
-        AABB search = new AABB(getX() - reach, getY() - halfH - 2.0, getZ() - reach,
-            getX() + reach, getY() + halfH + 2.0, getZ() + reach);
+        double tilt = mode() == MODE_CROSS ? Math.toRadians(tiltDegrees()) : 0.0;
+        double verticalReach = Math.abs(Math.sin(tilt)) * halfW + Math.abs(Math.cos(tilt)) * halfH;
+        Vec3 end = position();
+        AABB search = new AABB(previous, end).inflate(reach, verticalReach + 2.0, reach);
+        double horizontalTravelSq = vel.x * vel.x + vel.z * vel.z;
+        if (horizontalTravelSq < 1e-12) return;
 
         LivingEntity owner = resolveOwner(serverLevel);
         for (LivingEntity target : serverLevel.getEntitiesOfClass(LivingEntity.class, search)) {
             if (!target.isAlive() || target.isSpectator()) continue;
             if (ownerId != null && ownerId.equals(target.getUUID())) continue;
-            if (target instanceof DivineDragon) continue;
+            if (DivineDragon.isDragonOrPart(target)) continue;
             if (hitEntities.contains(target.getUUID())) continue;
 
+            // Test the blade where it passes this target during the tick, including both endpoints.
+            double t = ((target.getX() - previous.x) * vel.x + (target.getZ() - previous.z) * vel.z) / horizontalTravelSq;
+            Vec3 center = previous.lerp(end, Mth.clamp(t, 0.0, 1.0));
             boolean hit = mode() == MODE_CROSS
                 ? DivineDragonMath.tiltedWindBladeHits(
-                    getX(), getY(), getZ(), vel.x, vel.z,
+                    center.x, center.y, center.z, vel.x, vel.z,
                     halfW, halfH, halfD, tiltDegrees(),
                     target.getX(), target.getY(), target.getZ(),
                     target.getBbWidth() * 0.5, target.getBbHeight())
                 : DivineDragonMath.windBladeHits(
-                    getX(), getY(), getZ(), vel.x, vel.z,
+                    center.x, center.y, center.z, vel.x, vel.z,
                     halfW, halfH, halfD,
                     target.getX(), target.getY(), target.getZ(),
                     target.getBbWidth() * 0.5, target.getBbHeight());
             if (hit) {
-                hitEntities.add(target.getUUID());
+                // The blade is the direct hit; the dragon is its owner, not a melee attacker.
                 boolean hurt = target.hurt(
-                    owner != null ? damageSources().mobAttack(owner) : damageSources().magic(),
+                    damageSources().mobProjectile(this, owner),
                     damage);
                 if (hurt) {
+                    hitEntities.add(target.getUUID());
                     Vec3 dir = new Vec3(vel.x, 0, vel.z).normalize();
                     target.push(dir.x * 0.65, 0.28, dir.z * 0.65);
                     target.hurtMarked = true;

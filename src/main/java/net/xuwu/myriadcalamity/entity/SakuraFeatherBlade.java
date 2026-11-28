@@ -24,9 +24,7 @@ import net.xuwu.myriadcalamity.MyriadCalamity;
 /**
  * Yang Jian-inspired 3-Wave Orbiting Everblossom Spirit-Sword (常樱神锋飞星):
  *   - All 3x blades spawn together at once in 3 majestic revolving celestial rings around the Divine Dragon.
- *   - Each wave (0, 1, 2) keeps visibly orbiting around the dragon until its wave lock tick (t = 20, 46, 72),
- *     whips its sword-tips over 5 ticks to aim directly at the target's CURRENT live position, locks that
- *     position right as the wave launches, and rockets out in a luminous sword-formation volley!
+ *   - Each ring fires together. Half the blades aim at the target and the rest intercept lateral movement.
  */
 public final class SakuraFeatherBlade extends Entity {
     private static final EntityDataAccessor<Long> DATA_SPAWN_TIME = SynchedEntityData.defineId(SakuraFeatherBlade.class, EntityDataSerializers.LONG);
@@ -35,7 +33,6 @@ public final class SakuraFeatherBlade extends Entity {
     private static final EntityDataAccessor<Integer> DATA_SLOT = SynchedEntityData.defineId(SakuraFeatherBlade.class, EntityDataSerializers.INT);
     private static final EntityDataAccessor<Integer> DATA_WAVE_SIZE = SynchedEntityData.defineId(SakuraFeatherBlade.class, EntityDataSerializers.INT);
     private static final EntityDataAccessor<Integer> DATA_TARGET_ID = SynchedEntityData.defineId(SakuraFeatherBlade.class, EntityDataSerializers.INT);
-    private static final EntityDataAccessor<Boolean> DATA_LOCKED = SynchedEntityData.defineId(SakuraFeatherBlade.class, EntityDataSerializers.BOOLEAN);
     private static final EntityDataAccessor<Float> DATA_CENTER_X = SynchedEntityData.defineId(SakuraFeatherBlade.class, EntityDataSerializers.FLOAT);
     private static final EntityDataAccessor<Float> DATA_CENTER_Y = SynchedEntityData.defineId(SakuraFeatherBlade.class, EntityDataSerializers.FLOAT);
     private static final EntityDataAccessor<Float> DATA_CENTER_Z = SynchedEntityData.defineId(SakuraFeatherBlade.class, EntityDataSerializers.FLOAT);
@@ -70,7 +67,6 @@ public final class SakuraFeatherBlade extends Entity {
         f.entityData.set(DATA_SLOT, slot);
         f.entityData.set(DATA_WAVE_SIZE, Math.max(1, waveSize));
         f.entityData.set(DATA_TARGET_ID, target != null ? target.getId() : -1);
-        f.entityData.set(DATA_LOCKED, false);
         f.entityData.set(DATA_CENTER_X, (float) owner.getX());
         f.entityData.set(DATA_CENTER_Y, (float) owner.getY());
         f.entityData.set(DATA_CENTER_Z, (float) owner.getZ());
@@ -78,7 +74,7 @@ public final class SakuraFeatherBlade extends Entity {
         Vec3 initialAim = target != null
             ? target.position().add(0, target.getBbHeight() * 0.5, 0)
             : owner.position().add(0, -18.0, 52.0);
-        f.setLockedAimPoint(initialAim);
+        f.setInitialAimPoint(initialAim);
         Vec3 p0 = f.orbitPosition(0.0F);
         f.setPos(p0.x, p0.y, p0.z);
         return f;
@@ -92,7 +88,6 @@ public final class SakuraFeatherBlade extends Entity {
         entityData.define(DATA_SLOT, 0);
         entityData.define(DATA_WAVE_SIZE, 12);
         entityData.define(DATA_TARGET_ID, -1);
-        entityData.define(DATA_LOCKED, false);
         entityData.define(DATA_CENTER_X, 0.5F);
         entityData.define(DATA_CENTER_Y, 150.0F);
         entityData.define(DATA_CENTER_Z, 0.5F);
@@ -104,13 +99,13 @@ public final class SakuraFeatherBlade extends Entity {
         entityData.define(DATA_VEL_Z, 2.0F);
     }
 
-    private void setLockedAimPoint(Vec3 p) {
+    private void setInitialAimPoint(Vec3 p) {
         entityData.set(DATA_AIM_X, (float) p.x);
         entityData.set(DATA_AIM_Y, (float) p.y);
         entityData.set(DATA_AIM_Z, (float) p.z);
     }
 
-    public Vec3 lockedAimPoint() {
+    private Vec3 initialAimPoint() {
         return new Vec3(entityData.get(DATA_AIM_X), entityData.get(DATA_AIM_Y), entityData.get(DATA_AIM_Z));
     }
 
@@ -121,8 +116,7 @@ public final class SakuraFeatherBlade extends Entity {
     public int wave() { return entityData.get(DATA_WAVE); }
     public int slot() { return entityData.get(DATA_SLOT); }
     public int waveSize() { return Math.max(1, entityData.get(DATA_WAVE_SIZE)); }
-    public int waveLockTick() { return DivineDragonMath.featherWaveLockTick(wave()); }
-    public int releaseTick() { return DivineDragonMath.featherBladeReleaseTick(wave(), slot(), waveSize()); }
+    public int releaseTick() { return DivineDragonMath.featherWaveReleaseTick(wave()); }
 
     public float effectAge(float partial) {
         return Math.max(0.0F, (level().getGameTime() - entityData.get(DATA_SPAWN_TIME)) + partial);
@@ -154,7 +148,17 @@ public final class SakuraFeatherBlade extends Entity {
                 return living.position().add(0, living.getBbHeight() * 0.55, 0);
             }
         }
-        return lockedAimPoint();
+        return initialAimPoint();
+    }
+
+    private Vec3 formationAim(Vec3 target) {
+        double offset = DivineDragonMath.featherLateralOffset(slot(), waveSize());
+        if (offset == 0.0) return target;
+        double dx = target.x - entityData.get(DATA_CENTER_X);
+        double dz = target.z - entityData.get(DATA_CENTER_Z);
+        double length = Math.hypot(dx, dz);
+        if (length < 1e-6) return target.add(offset, 0.0, 0.0);
+        return target.add(-dz / length * offset, 0.0, dx / length * offset);
     }
 
     /** Smoothly rotates blade nose from orbit tangent -> live target during the 6-tick pre-launch aim window! */
@@ -170,11 +174,10 @@ public final class SakuraFeatherBlade extends Entity {
         if (tangent.lengthSqr() < 1e-6) tangent = new Vec3(1, 0, 0);
         else tangent = tangent.normalize();
 
-        int lockT = waveLockTick();
-        double align = Mth.clamp((age - (lockT - 7.0)) / 6.0, 0.0, 1.0);
+        double align = Mth.clamp((age - (releaseTick() - 6.0)) / 6.0, 0.0, 1.0);
         if (align <= 0.001) return tangent;
 
-        Vec3 aimTarget = entityData.get(DATA_LOCKED) ? lockedAimPoint() : liveTargetPoint();
+        Vec3 aimTarget = formationAim(liveTargetPoint());
         Vec3 toAim = aimTarget.subtract(p0);
         if (toAim.lengthSqr() < 1e-6) return tangent;
         toAim = toAim.normalize();
@@ -188,7 +191,6 @@ public final class SakuraFeatherBlade extends Entity {
     public void tick() {
         super.tick();
         float age = effectAge(0.0F);
-        int lockT = waveLockTick();
         int relT = releaseTick();
 
         // Client-side: deterministic smooth orbit, then smooth linear rocket flight!
@@ -216,22 +218,6 @@ public final class SakuraFeatherBlade extends Entity {
             return;
         }
 
-        // Right when THIS wave's lock tick arrives, lock onto the target's CURRENT live position!
-        if ((int) age >= lockT && !entityData.get(DATA_LOCKED)) {
-            Vec3 baseAim = resolveServerTargetPoint(sl);
-            // Subtle sword-formation spread (+/-2.1 blocks around target) so a 12..16-sword wave forms a glorious constellation!
-            double spreadAng = (slot() * Math.PI * 2.0) / waveSize();
-            double spreadR = (slot() == 0) ? 0.0 : (1.1 + (slot() % 2) * 1.15);
-            Vec3 locked = baseAim.add(Math.cos(spreadAng) * spreadR, (slot() % 3 - 1) * 0.35, Math.sin(spreadAng) * spreadR);
-            setLockedAimPoint(locked);
-            entityData.set(DATA_LOCKED, true);
-            if (slot() == 0) {
-                sl.playSound(null, owner.getX(), owner.getY() + 24.0, owner.getZ(),
-                    SoundEvents.TRIDENT_RETURN, SoundSource.HOSTILE, 5.2F, 1.35F + wave() * 0.12F);
-            }
-        }
-
-        // Keep revolving smoothly around the dragon until this blade's releaseTick!
         if ((int) age < relT) {
             Vec3 orb = orbitPosition(age);
             setDeltaMovement(Vec3.ZERO);
@@ -243,7 +229,12 @@ public final class SakuraFeatherBlade extends Entity {
             released = true;
             Vec3 launchOrigin = orbitPosition(relT);
             setPos(launchOrigin.x, launchOrigin.y, launchOrigin.z);
-            Vec3 dir = lockedAimPoint().subtract(launchOrigin);
+            Vec3 aim = formationAim(resolveServerTargetPoint(sl));
+            Vec3 dir = aim.subtract(launchOrigin);
+            if (slot() == 0) {
+                sl.playSound(null, owner.getX(), owner.getY() + 24.0, owner.getZ(),
+                    SoundEvents.TRIDENT_RETURN, SoundSource.HOSTILE, 5.2F, 1.35F + wave() * 0.12F);
+            }
             if (dir.lengthSqr() < 1e-6) dir = new Vec3(0, -0.35, 1);
             Vec3 vel = dir.normalize().scale(LAUNCH_SPEED);
             entityData.set(DATA_VEL_X, (float) vel.x);
@@ -251,7 +242,7 @@ public final class SakuraFeatherBlade extends Entity {
             entityData.set(DATA_VEL_Z, (float) vel.z);
             entityData.set(DATA_LAUNCH_TIME, level().getGameTime());
             setDeltaMovement(vel);
-            if (slot() % 3 == 0) {
+            if (slot() == 0) {
                 sl.playSound(null, launchOrigin.x, launchOrigin.y, launchOrigin.z,
                     SoundEvents.TRIDENT_THROW, SoundSource.HOSTILE, 3.8F, 1.48F + wave() * 0.08F);
                 sl.playSound(null, launchOrigin.x, launchOrigin.y, launchOrigin.z,
@@ -277,13 +268,13 @@ public final class SakuraFeatherBlade extends Entity {
                 return living.position().add(0, living.getBbHeight() * 0.55, 0);
             }
         }
-        return lockedAimPoint();
+        return initialAimPoint();
     }
 
     private boolean checkSegmentHit(ServerLevel sl, LivingEntity owner, Vec3 prev, Vec3 next) {
         AABB sweep = new AABB(prev, next).inflate(1.25);
         for (LivingEntity target : sl.getEntitiesOfClass(LivingEntity.class, sweep)) {
-            if (!target.isAlive() || target.isSpectator() || target instanceof DivineDragon) continue;
+            if (!target.isAlive() || target.isSpectator() || DivineDragon.isDragonOrPart(target)) continue;
             if (ownerId != null && ownerId.equals(target.getUUID())) continue;
             if (target.getBoundingBox().inflate(0.70).clip(prev, next).isPresent()
                     || target.getBoundingBox().inflate(0.70).contains(next)) {
