@@ -86,6 +86,10 @@ public final class MyriadCalamity {
     public static final DeferredHolder<EntityType<?>, EntityType<DivineDragon>> DIVINE_DRAGON = ENTITIES.register("divine_dragon",
         () -> EntityType.Builder.of(DivineDragon::new, MobCategory.MONSTER).sized(12.0F, 26.0F)
             .fireImmune().clientTrackingRange(24).updateInterval(1).build(ID + ":divine_dragon"));
+    public static final DeferredHolder<EntityType<?>, EntityType<DivineDragon.DragonPart>> DIVINE_DRAGON_PART = ENTITIES.register("divine_dragon_part",
+        () -> EntityType.Builder.<DivineDragon.DragonPart>of(DivineDragon.DragonPart::new, MobCategory.MISC)
+            .sized(11.0F, 9.5F).fireImmune().noSummon().noSave().clientTrackingRange(24).updateInterval(1)
+            .build(ID + ":divine_dragon_part"));
     public static final DeferredHolder<EntityType<?>, EntityType<SakuraWindBlade>> SAKURA_WIND_BLADE = ENTITIES.register("sakura_wind_blade",
         () -> EntityType.Builder.<SakuraWindBlade>of(SakuraWindBlade::new, MobCategory.MISC).sized(1.0F, 1.0F)
             .fireImmune().clientTrackingRange(20).updateInterval(1).build(ID + ":sakura_wind_blade"));
@@ -159,6 +163,7 @@ public final class MyriadCalamity {
         event.put(YANG_JIAN.get(), YangJian.attributes().build());
         event.put(CELESTIAL_HOUND.get(), CelestialHound.attributes().build());
         event.put(DIVINE_DRAGON.get(), DivineDragon.attributes().build());
+        event.put(DIVINE_DRAGON_PART.get(), DivineDragon.DragonPart.attributes().build());
     }
     private static DeferredHolder<SoundEvent, SoundEvent> music(String path) {
         return SOUND_EVENTS.register(path, () -> SoundEvent.createVariableRangeEvent(id(path)));

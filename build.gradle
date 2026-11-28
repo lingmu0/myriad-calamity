@@ -18,9 +18,23 @@ neoForge {
     }
     mods { "${mod_id}" { sourceSet(sourceSets.main) } }
 }
+repositories {
+    exclusiveContent {
+        forRepository {
+            maven {
+                name = 'GeckoLib'
+                url = 'https://dl.cloudsmith.io/public/geckolib3/geckolib/maven/'
+            }
+        }
+        filter { includeGroup('software.bernie.geckolib') }
+    }
+}
+dependencies {
+    implementation "software.bernie.geckolib:geckolib-neoforge-${minecraft_version}:${geckolib_version}"
+}
 tasks.withType(JavaCompile).configureEach { options.encoding = 'UTF-8' }
 var generateModMetadata = tasks.register('generateModMetadata', ProcessResources) {
-    var keys = ['minecraft_version_range','neo_version_range','loader_version_range','mod_id','mod_name','mod_license','mod_version','mod_authors','mod_description']
+    var keys = ['minecraft_version_range','neo_version_range','loader_version_range','mod_id','mod_name','mod_license','mod_version','mod_authors','mod_description','geckolib_version_range']
     var values = keys.collectEntries { [(it): project.property(it)] }
     inputs.properties values
     filteringCharset = 'UTF-8'
@@ -30,12 +44,52 @@ var generateModMetadata = tasks.register('generateModMetadata', ProcessResources
 }
 sourceSets.main.resources.srcDir generateModMetadata
 neoForge.ideSyncTask generateModMetadata
+// Convert the Blockbench exporters' sampled tracks to the GeckoLib resource format.
+def clipSources = layout.projectDirectory.dir('src/main/resources/assets/myriad_calamity/boss_animations')
+def generatedGecko = tasks.register('generateGeckoAnimations') {
+    inputs.dir(clipSources)
+    def destination = layout.buildDirectory.dir('generated/resources/geckolib')
+    outputs.dir(destination)
+    doLast {
+        def output = destination.get().dir('assets/myriad_calamity/animations/entity').asFile
+        output.mkdirs()
+        ['cogwork_dancer', 'yang_jian', 'divine_dragon'].each { name ->
+            def source = new groovy.json.JsonSlurper().parse(clipSources.file(name + '.json').asFile)
+            def animations = source.clips.collectEntries { clipName, clip ->
+                def bones = clip.bones.collectEntries { boneName, channels ->
+                    def tracks = channels.collectEntries { channel, keys ->
+                        def frames = keys.collectEntries { key ->
+                            def value = key.subList(1, 4).toList()
+                            if (channel == 'position' || channel == 'rotation') value[0] = -value[0]
+                            if (channel == 'rotation') value[1] = -value[1]
+                            [(key[0].toString()): value]
+                        }
+                        [(channel): frames]
+                    }
+                    [(boneName): tracks]
+                }
+                [(clipName): [loop: clip.loop, animation_length: clip.length, bones: bones]]
+            }
+            new File(output, name + '.animation.json').setText(
+                groovy.json.JsonOutput.toJson([format_version: '1.8.0', animations: animations]), 'UTF-8')
+        }
+    }
+}
+sourceSets.main.resources.srcDir(generatedGecko)
+sourceSets.main.resources.exclude('assets/myriad_calamity/boss_animations/*.json')
+
 // Pure Java geometry/state checks: no game launch or third-party test dependencies.
 tasks.register('combatTest', JavaExec) {
     dependsOn testClasses
     classpath = sourceSets.test.runtimeClasspath
     mainClass = 'net.xuwu.myriadcalamity.CombatMathTest'
 }
+tasks.register('bossGeoAnimationTest', JavaExec) {
+    dependsOn testClasses
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'net.xuwu.myriadcalamity.client.BossGeoAnimationTest'
+}
+tasks.named('check') { dependsOn tasks.named('bossGeoAnimationTest') }
 tasks.register('animationTest', JavaExec) {
     dependsOn testClasses
     classpath = sourceSets.test.runtimeClasspath

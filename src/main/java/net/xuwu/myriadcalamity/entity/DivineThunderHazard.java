@@ -116,7 +116,7 @@ public final class DivineThunderHazard extends Entity {
         for (LivingEntity target : serverLevel.getEntitiesOfClass(LivingEntity.class, box)) {
             if (!target.isAlive() || target.isSpectator()) continue;
             if (ownerId != null && ownerId.equals(target.getUUID())) continue;
-            if (target instanceof DivineDragon) continue;
+            if (DivineDragon.isDragonOrPart(target)) continue;
             double dist = Math.hypot(target.getX() - getX(), target.getZ() - getZ());
             if (dist <= r + target.getBbWidth() * 0.45) {
                 boolean hurt = target.hurt(

@@ -147,8 +147,18 @@ check(len(jars)==1,'Exactly one distributable JAR')
 with zipfile.ZipFile(jars[0]) as jar:
     names=set(jar.namelist())
     for p in RES.rglob('*'):
-        if p.is_file():check(p.relative_to(RES).as_posix() in names and jar.read(p.relative_to(RES).as_posix())==p.read_bytes(),f'Current packaged resource {p.name}')
-    for name in ['MyriadCalamity','entity/CogworkDancer','entity/CombatMath','client/ClientEvents','client/CogworkDancerModel','client/CogworkDancerRenderer','client/CogworkCombatEffects','item/WindingKeyItem','client/AnimationTrack','client/AnimationPlayback','client/CogworkTelegraph','client/CombatEffectRenderLayer','client/ShaderPackSupport','entity/CogworkBlade','client/CogworkBladeRenderer','block/DanceAltarBlock','world/ModStructures','world/CogworkTheatreStructure','world/CogworkTheatrePiece','world/DanceEncounters','world/TheatreLayout','config/MyriadConfig']:
+        if not p.is_file():
+            continue
+        resource = p.relative_to(RES).as_posix()
+        if resource.startswith(f'assets/{NS}/boss_animations/'):
+            check(resource not in names, f'No duplicate source animation {p.name}')
+            continue
+        check(resource in names and jar.read(resource)==p.read_bytes(), f'Current packaged resource {p.name}')
+    for boss in ('cogwork_dancer','yang_jian','divine_dragon'):
+        native = json.loads(jar.read(f'assets/{NS}/animations/entity/{boss}.animation.json'))['animations']
+        authored = jsons[f'assets/{NS}/boss_animations/{boss}.json']['clips']
+        check(native.keys()==authored.keys(),f'All {boss} clips packaged for GeckoLib')
+    for name in ['MyriadCalamity','entity/CogworkDancer','entity/CombatMath','client/ClientEvents','client/CogworkDancerModel','client/CogworkDancerRenderer','client/CogworkCombatEffects','item/WindingKeyItem','client/BossGeoAnimations','client/BossGeoMesh','client/AnimationPlayback','client/CogworkTelegraph','client/CombatEffectRenderLayer','client/ShaderPackSupport','entity/CogworkBlade','client/CogworkBladeRenderer','block/DanceAltarBlock','world/ModStructures','world/CogworkTheatreStructure','world/CogworkTheatrePiece','world/DanceEncounters','world/TheatreLayout','config/MyriadConfig']:
         entry=f'net/xuwu/myriadcalamity/{name}.class'
         check(entry in names,f'Packaged class {name}')
         check(struct.unpack('>H',jar.read(entry)[6:8])[0]==65,f'Java 21 class {name}')
@@ -162,13 +172,16 @@ with zipfile.ZipFile(jars[0]) as jar:
         entry=f'net/xuwu/myriadcalamity/{name}.class'
         check(entry in names,f'Packaged Yang Jian class {name}')
         check(struct.unpack('>H',jar.read(entry)[6:8])[0]==65,f'Java 21 Yang Jian class {name}')
-    for name in ['entity/DivineDragon','entity/DivineDragonHitboxes','client/DivineDragonRenderer',
+    for name in ['entity/DivineDragon','entity/DivineDragon$DragonPart','client/AnimatedBossBars','entity/DivineDragonHitboxes','client/DivineDragonRenderer',
                  'client/DivineDragonVfx','client/DivineRealmEffects','world/DivineArena','world/DivineArenaData',
                  'item/EverblossomBranchItem','item/DivineDragonTearsItem']:
         entry=f'net/xuwu/myriadcalamity/{name}.class'
         check(entry in names,f'Packaged Divine Dragon class {name}')
         check(struct.unpack('>H',jar.read(entry)[6:8])[0]==65,f'Java 21 Divine Dragon class {name}')
     metadata=jar.read('META-INF/neoforge.mods.toml').decode('utf8')
+    gecko_block = metadata.split('modId="geckolib"', 1)[-1]
+    check('modId="geckolib"' in metadata and 'side="BOTH"' in gecko_block and 'type="required"' in gecko_block,
+          'GeckoLib required on both client and server')
     check('${' not in metadata,'Expanded metadata')
     check(re.search(r'\bversion\s*=\s*"'+re.escape(version)+r'"',metadata),'JAR metadata matches release version')
     check('万象灾厄' in metadata,'Chinese display name retained in UTF-8')

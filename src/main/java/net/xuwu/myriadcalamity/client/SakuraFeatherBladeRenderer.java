@@ -52,10 +52,10 @@ public final class SakuraFeatherBladeRenderer extends EntityRenderer<SakuraFeath
                     DivineDragonVfx.JADE, 0.0, 0.48 * spawnScale);
             }
 
-            // Converging golden-sakura lock halo right as this wave whips its tips onto the player!
-            int lockT = sword.waveLockTick();
-            if (age >= lockT - 6.0F) {
-                float aimU = Mth.clamp((age - (lockT - 6.0F)) / 6.0F, 0.0F, 1.0F);
+            // Converging golden-sakura lock halo as this blade turns toward its target.
+            int release = sword.releaseTick();
+            if (age >= release - 6.0F) {
+                float aimU = Mth.clamp((age - (release - 6.0F)) / 6.0F, 0.0F, 1.0F);
                 double ringR = (1.35 - 0.65 * aimU) * spawnScale;
                 DivineDragonVfx.orientedRing(v, mat, dir.scale(0.35), side, up, ringR, 0.10,
                     YangJianVisuals.tint(DivineDragonVfx.GOLD.core(), 0.35 + 0.55 * aimU));

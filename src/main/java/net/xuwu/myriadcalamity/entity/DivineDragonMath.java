@@ -38,7 +38,9 @@ public final class DivineDragonMath {
 
     // Stagger Collapse weakpoint meter
     public static final float STAGGER_THRESHOLD_FRACTION = 0.12F;
-    public static final int STAGGER_DURATION_TICKS = 90;
+    private static final int STAGGER_HOLD_TICKS = 40;
+    private static final float STAGGER_GROUNDED_TICK = 26.0F;
+    public static final int STAGGER_DURATION_TICKS = 90 + STAGGER_HOLD_TICKS;
     public static final int STAGGER_COOLDOWN_TICKS = 700;
 
     // Wandering Cloud-Sea Tornado geometry (core hazard + benign outer updraft ring)
@@ -246,6 +248,11 @@ public final class DivineDragonMath {
     /** True while the Divine Dragon is still concealed in the pre-strike storm mist before the mega-bolt white flash. */
     public static boolean introConcealed(float introTick) {
         return introTick < INTRO_REVEAL_TICK;
+    }
+
+    public static float staggerAnimationSeconds(float tick) {
+        float hold = Math.max(0.0F, Math.min(STAGGER_HOLD_TICKS, tick - STAGGER_GROUNDED_TICK));
+        return (tick - hold) / 20.0F;
     }
 
     /** Playback time (seconds) for the skyward roar clip (`intro_awaken`), starting cleanly at 0.0s upon reveal. */
@@ -476,15 +483,17 @@ public final class DivineDragonMath {
         };
     }
 
-    /** Returns the exact tick when a blade in (wave 0..2, slot) locks & launches from its revolving ring! */
-    public static int featherWaveLockTick(int wave) {
-        int w = Math.max(0, Math.min(FEATHER_WAVES - 1, wave));
-        return 20 + w * 26; // Wave 0 -> t=20, Wave 1 -> t=46, Wave 2 -> t=72
+    public static int featherWaveReleaseTick(int wave) {
+        int ring = Math.max(0, Math.min(FEATHER_WAVES - 1, wave));
+        return 20 + ring * 26;
     }
 
-    public static int featherBladeReleaseTick(int wave, int slot, int waveSize) {
-        int lock = featherWaveLockTick(wave);
-        return lock + (slot % 4); // Crisp 0..3 tick ripple across the ring right after wave lock!
+    /** Even slots pressure the center. The remaining blades cover matching lanes on either side. */
+    public static double featherLateralOffset(int slot, int waveSize) {
+        if (slot % 2 == 0) return 0.0;
+        int pairs = Math.max(1, waveSize / 4);
+        double distance = 3.0 + 5.0 * (slot / 4) / Math.max(1, pairs - 1);
+        return slot % 4 == 1 ? -distance : distance;
     }
 
     /** Oriented sweeping cyclone beam check for Sweeping Gale Breath (legacy helper). */
