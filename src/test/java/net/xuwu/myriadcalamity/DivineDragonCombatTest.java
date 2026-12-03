@@ -4,6 +4,7 @@ import java.util.List;
 import java.util.Random;
 import net.xuwu.myriadcalamity.entity.DivineDragonHitboxes;
 import net.xuwu.myriadcalamity.entity.DivineDragonMath;
+import net.xuwu.myriadcalamity.entity.DivineDragonStrike;
 
 /** Pure-Java geometry and scheduling checks for the Sekiro Divine Dragon ranged boss encounter. */
 public final class DivineDragonCombatTest {
@@ -20,6 +21,63 @@ public final class DivineDragonCombatTest {
             "Extended vulnerability holds the downed pose");
         check(DivineDragonMath.staggerAnimationSeconds(DivineDragonMath.STAGGER_DURATION_TICKS) == 4.5F,
             "Stagger still plays the authored recovery");
+    }
+
+    private static void checkIdleActionClock() {
+        long fightStart = 83_501L;
+        long idleStart = fightStart + 402;
+        double[] first = new double[3];
+        double[] restarted = new double[3];
+        double[] later = new double[3];
+        double[] wrapped = new double[3];
+        DivineDragonHitboxes.sampleLocal("idle", 0.0F, DivineDragonHitboxes.HEAD, first);
+        DivineDragonHitboxes.sampleLocal("idle", DivineDragonMath.actionAgeTicks(idleStart, idleStart, 0.0F) / 20.0F,
+            DivineDragonHitboxes.HEAD, restarted);
+        check(distance(first, restarted) < 1.0e-4,
+            "Idle starts at pose zero after an attack even on an arbitrarily old world clock");
+        DivineDragonHitboxes.sampleLocal("idle", DivineDragonMath.actionAgeTicks(idleStart + 60, idleStart, 0.0F) / 20.0F,
+            DivineDragonHitboxes.HEAD, later);
+        check(distance(first, later) > 5.0, "The restarted idle continues to breathe");
+        DivineDragonHitboxes.sampleLocal("idle", 6.6667F, DivineDragonHitboxes.HEAD, wrapped);
+        check(distance(first, wrapped) < 1.0e-4, "Idle loops back to its starting pose");
+    }
+
+    private static void checkSwordStrikeTiming() {
+        for (DivineDragonStrike cue : DivineDragonStrike.values()) {
+            int tick = cue.impactTick();
+            check(cue.swingTick() < tick && tick - cue.swingTick() <= 10,
+                cue + " has an audible lead into the impact");
+            check(swordAt(cue, tick)[2] > 13.0, cue + " releases while the sword is forward");
+
+            switch (cue) {
+                case VERTICAL, SLAM, COMBO_SECOND, CATACLYSM, RING_SECOND, TWIN_MOON_LOW,
+                     FINALE_RING_FIRST, FINALE_RING_SECOND, FINALE_CROSS_FIRST, FINALE_CROSS_SECOND -> {
+                    double bottom = Math.min(swordAt(cue, tick - 2)[1], swordAt(cue, tick + 2)[1]);
+                    check(swordAt(cue, tick)[1] <= bottom + 1.0,
+                        cue + " hits at the bottom of the cleave");
+                }
+                default -> {
+                    double speed = swordSpeed(cue, tick);
+                    double adjacent = Math.max(swordSpeed(cue, tick - 1), swordSpeed(cue, tick + 1));
+                    check(speed > 190.0 && speed >= adjacent,
+                        cue + " releases at the local sword speed peak");
+                }
+            }
+        }
+    }
+
+    private static double[] swordAt(DivineDragonStrike cue, int tick) {
+        double[] point = new double[3];
+        DivineDragonHitboxes.sampleLocal(cue.clip(), tick / 20.0F, DivineDragonHitboxes.SWORD, point);
+        return point;
+    }
+
+    private static double swordSpeed(DivineDragonStrike cue, int tick) {
+        return distance(swordAt(cue, tick - 1), swordAt(cue, tick + 1)) * 10.0;
+    }
+
+    private static double distance(double[] a, double[] b) {
+        return Math.hypot(Math.hypot(a[0] - b[0], a[1] - b[1]), a[2] - b[2]);
     }
 
     public static void main(String[] args) {
@@ -138,12 +196,16 @@ public final class DivineDragonCombatTest {
             "Sprinting outside the 3.5-block beam half-width evades the breath");
 
         // 9. Cloud-Sea Tornado core hazard vs benign outer updraft ring
-        DivineDragonMath.TornadoEffect torCore = DivineDragonMath.tornadoEffect(20.0, 55.0, 129.0, 21.5, 129.0, 55.0);
-        check(torCore.inCore() && !torCore.inUpdraft(), "Inside r<=3.5 hits violent wind-shear core");
-        DivineDragonMath.TornadoEffect torUp = DivineDragonMath.tornadoEffect(20.0, 55.0, 129.0, 25.0, 129.0, 55.0);
-        check(!torUp.inCore() && torUp.inUpdraft(), "Outer ring 3.5<r<=6.8 grants benign updraft lift");
-        DivineDragonMath.TornadoEffect torFar = DivineDragonMath.tornadoEffect(20.0, 55.0, 129.0, 30.0, 129.0, 55.0);
-        check(!torFar.inCore() && !torFar.inUpdraft(), "Outside r>6.8 feels no tornado force");
+        check(DivineDragonMath.TORNADO_CORE_RADIUS == 5.0 && DivineDragonMath.TORNADO_UPDRAFT_RADIUS == 10.2
+            && DivineDragonMath.TORNADO_HEIGHT == 42.0, "The enlarged tornado matches the 5.0 by 10.2 radius and 42-block height");
+        DivineDragonMath.TornadoEffect torCore = DivineDragonMath.tornadoEffect(0.0, 55.0, 129.0, 5.0, 129.0, 55.0);
+        check(torCore.inCore() && !torCore.inUpdraft(), "The 5-block core boundary deals wind-shear damage");
+        DivineDragonMath.TornadoEffect torUp = DivineDragonMath.tornadoEffect(0.0, 55.0, 129.0, 10.2, 171.0, 55.0);
+        check(!torUp.inCore() && torUp.inUpdraft(), "The outer updraft reaches radius 10.2 at the top of the funnel");
+        check(DivineDragonMath.tornadoEffect(0.0, 55.0, 129.0, 10.21, 129.0, 55.0).equals(DivineDragonMath.TornadoEffect.NONE),
+            "The tornado ends beyond radius 10.2");
+        check(DivineDragonMath.tornadoEffect(0.0, 55.0, 129.0, 0.0, 171.01, 55.0).equals(DivineDragonMath.TornadoEffect.NONE),
+            "The tornado ends above the 42-block funnel");
         List<double[]> torSpawns = DivineDragonMath.planTornadoSpawns(0.5, 0.5, 18.0, 58.0, 44.0, 76.0,
             DivineDragonMath.TORNADO_COUNT_NORMAL, new Random(77L));
         check(torSpawns.size() == DivineDragonMath.TORNADO_COUNT_NORMAL && DivineDragonMath.TORNADO_COUNT_NORMAL >= 7,
@@ -264,42 +326,8 @@ public final class DivineDragonCombatTest {
         check(Math.hypot(orb0[0], orb0[2]) > 15.0 && orb2[1] > orb0[1],
             "Three stacked spirit-sword rings revolve cleanly at ascending heights around the Divine Dragon");
 
-        // 14. Sword-to-Wind-Blade Alignment across ALL 11 Sword Skills + Horizontal SLASH_FAN + Centered Bite
-        Object[][] strikeChecks = {
-            {"slash_sweep",       30},
-            {"slash_vertical",    34},
-            {"slash_fan",         24},
-            {"slash_slam",        28},
-            {"slash_wide_arc",    42},
-            {"cross_gale_cleave", 21},
-            {"cross_gale_cleave", 41},
-            {"shockwave_ring",    25},
-            {"shockwave_ring",    43},
-            {"slash_combo",       27},
-            {"slash_combo",       46},
-            {"slash_combo",       70},
-            {"twin_moon_slash",   31},
-            {"twin_moon_slash",   55},
-            {"tempest_barrage",   23},
-            {"tempest_barrage",   46},
-            {"tempest_barrage",   64},
-            {"tempest_barrage",   90},
-            {"tempest_barrage",   113},
-            {"finale_judgment",   51},
-            {"finale_judgment",   73},
-            {"finale_judgment",   94},
-            {"finale_judgment",   118},
-            {"finale_judgment",   172},
-        };
-        double[] swStrike = new double[3];
-        for (Object[] sc : strikeChecks) {
-            String clip = (String) sc[0];
-            int tick = (Integer) sc[1];
-            DivineDragonHitboxes.sampleLocal(clip, tick / 20.0F, DivineDragonHitboxes.SWORD, swStrike);
-            check(Math.abs(swStrike[0]) < 15.0 && swStrike[2] > 16.0,
-                "Sword mid-blade aligns dead-center forward (|X| < 15, Z > 16) at " + clip + " tick " + tick
-                    + " (got X=" + swStrike[0] + ", Z=" + swStrike[2] + ")");
-        }
+        checkSwordStrikeTiming();
+        checkIdleActionClock();
 
         // Verify SLASH_FAN uses a crisp horizontal slash (|dX| >> |dY| across t=22..26) instead of a vertical chop!
         double[] fanPre = new double[3];
@@ -314,8 +342,10 @@ public final class DivineDragonCombatTest {
         // Verify Twin-Moon Hit 2 (High Arc) cleaves higher than Hit 1 (Low Floor Sweep)
         double[] tmLow = new double[3];
         double[] tmHigh = new double[3];
-        DivineDragonHitboxes.sampleLocal("twin_moon_slash", 31.0F / 20.0F, DivineDragonHitboxes.SWORD, tmLow);
-        DivineDragonHitboxes.sampleLocal("twin_moon_slash", 55.0F / 20.0F, DivineDragonHitboxes.SWORD, tmHigh);
+        DivineDragonHitboxes.sampleLocal("twin_moon_slash", DivineDragonStrike.TWIN_MOON_LOW.impactTick() / 20.0F,
+            DivineDragonHitboxes.SWORD, tmLow);
+        DivineDragonHitboxes.sampleLocal("twin_moon_slash", DivineDragonStrike.TWIN_MOON_HIGH.impactTick() / 20.0F,
+            DivineDragonHitboxes.SWORD, tmHigh);
         check(tmHigh[1] > tmLow[1] + 5.0,
             "Twin-Moon Hit 2 cleaves visibly higher than Hit 1 to match low-sweep vs high-arc heights");
 

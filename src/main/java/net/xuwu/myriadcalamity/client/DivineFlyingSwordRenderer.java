@@ -24,11 +24,25 @@ public final class DivineFlyingSwordRenderer extends EntityRenderer<DivineFlying
     }
     @Override public void render(DivineFlyingSword sword,float yaw,float partial,PoseStack pose,MultiBufferSource buffers,int light) {
         if(!sword.hasPlan())return;
+        Vec3 heading = sword.facing(partial);
+        if (ShaderPackSupport.pass() != ShaderPackSupport.Pass.SHADOW) {
+            renderEffects(sword, partial, pose, buffers, heading);
+        }
+
+        pose.pushPose();
+        pose.mulPose(new Quaternionf().rotationTo(new Vector3f(0,-1,0),new Vector3f((float)heading.x,(float)heading.y,(float)heading.z)));
+        float scale=sword.stepThrow()?.4F:.65F;
+        pose.scale(scale,scale,scale);
+        weapons.renderSword(pose,buffers.getBuffer(RenderType.entityCutoutNoCull(YangJianRenderer.TEXTURE)),
+            LightTexture.FULL_BRIGHT,OverlayTexture.NO_OVERLAY,0xFFFFFFFF);
+        pose.popPose();
+        super.render(sword,yaw,partial,pose,buffers,light);
+    }
+
+    private void renderEffects(DivineFlyingSword sword, float partial, PoseStack pose, MultiBufferSource buffers, Vec3 heading) {
         YangJianVisuals.Palette palette = sword.myriadSword() ? YangJianVisuals.RED : YangJianVisuals.SILVER;
         VertexConsumer v = CombatEffectRenderLayer.buffer(buffers);
         Matrix4f m = pose.last().pose();
-        Vec3 heading = sword.facing(partial);
-
         if (!sword.stepThrow() || sword.flying(partial)) {
             trail.render(sword, partial, sword.myriadSword() ? 6.8 : 5.4, sword.stepThrow() ? .13 : .22,
                 palette, v, m);
@@ -50,15 +64,6 @@ public final class DivineFlyingSwordRenderer extends EntityRenderer<DivineFlying
                 YangJianVisuals.sonicCone(v, m, heading.scale(.65), heading, 1.35, .36, palette, fade * .75);
             }
         }
-
-        pose.pushPose();
-        pose.mulPose(new Quaternionf().rotationTo(new Vector3f(0,-1,0),new Vector3f((float)heading.x,(float)heading.y,(float)heading.z)));
-        float scale=sword.stepThrow()?.4F:.65F;
-        pose.scale(scale,scale,scale);
-        weapons.renderSword(pose,buffers.getBuffer(RenderType.entityCutoutNoCull(YangJianRenderer.TEXTURE)),
-            LightTexture.FULL_BRIGHT,OverlayTexture.NO_OVERLAY,0xFFFFFFFF);
-        pose.popPose();
-        super.render(sword,yaw,partial,pose,buffers,light);
     }
     @Override public ResourceLocation getTextureLocation(DivineFlyingSword sword) { return YangJianRenderer.TEXTURE; }
 }

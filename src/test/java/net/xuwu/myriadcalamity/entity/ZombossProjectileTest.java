@@ -1,0 +1,118 @@
+package net.xuwu.myriadcalamity.entity;
+
+import net.minecraft.world.phys.AABB;
+import net.minecraft.world.phys.Vec3;
+import net.xuwu.myriadcalamity.world.ZombossArena;
+
+/** Exercises motion and contact without starting a game or loading a world. */
+public final class ZombossProjectileTest {
+    private static int checks;
+
+    private static void check(boolean result, String description) {
+        checks++;
+        if (!result) throw new AssertionError(description);
+    }
+
+    private static boolean near(double actual, double expected) { return Math.abs(actual - expected) < 1.0E-5; }
+
+    private static void rvFlight() {
+        double floor = ZombossArena.FLOOR;
+        double north = ZombossArena.MIN_Z;
+        check(ZombossRvMotion.spawn(new Vec3(-40, floor, 0)).x == ZombossArena.MIN_X + 3
+            && ZombossRvMotion.spawn(new Vec3(40, floor, 0)).x == ZombossArena.MAX_X - 3,
+            "The RV launch point keeps three blocks of clearance from both sides");
+        for (Vec3 aim : new Vec3[] {new Vec3(0, floor, 0), new Vec3(-17.9, floor, north + 2.1), new Vec3(17.9, floor, 13.9)}) {
+            Vec3 pos = ZombossRvMotion.spawn(aim);
+            Vec3 velocity = ZombossRvMotion.launchVelocity(pos, aim);
+            check(pos.z == north - 5.5 && pos.y == floor + 8.5 && !ZombossRvMotion.insideRoom(pos), "The RV starts beyond the north wall");
+            check(velocity.z > 0 && velocity.y > 0, "The RV initially travels up and toward the arena");
+            boolean entered = false;
+            boolean partlyInside = false;
+            int breaches = 0;
+            for (int tick = 1; tick <= ZombossRvMotion.FLIGHT_TICKS; tick++) {
+                var step = ZombossRvMotion.advance(pos, velocity, entered);
+                Vec3 next = step.position();
+                Vec3 crossing = ZombossRvMotion.northWallCrossing(pos, next);
+                if (crossing != null) {
+                    breaches++;
+                    check(crossing.z == north && crossing.y > floor && crossing.y + ZombossProjectile.RV_HEIGHT < ZombossArena.CEILING,
+                        "The wall breach is located at the exact north face, inside the room height");
+                }
+                entered |= ZombossRvMotion.insideRoom(next);
+                partlyInside |= entered && next.z < north + ZombossProjectile.RV_WIDTH * .5;
+                check(step.impact() == (tick == ZombossRvMotion.FLIGHT_TICKS), "The RV survives entry and impacts on schedule");
+                check(next.y + ZombossProjectile.RV_HEIGHT < ZombossArena.CEILING, "The launch arc clears the ceiling");
+                pos = next;
+                velocity = velocity.add(0, -ZombossRvMotion.GRAVITY, 0);
+            }
+            check(entered && breaches == 1 && partlyInside, "The RV enters in one sweep without clipping its motion at the north face");
+            check(pos.y == floor && pos.distanceToSqr(aim) < 1.0E-10, "The clear flight ends at the aimed floor position");
+        }
+        var outside = ZombossRvMotion.advance(new Vec3(0, ZombossArena.CEILING - 3, north - 5), new Vec3(0, 1, 1), false);
+        check(!outside.impact(), "The ceiling does not affect the RV while outside");
+        var ground = ZombossRvMotion.advance(new Vec3(0, floor + .25, north - 5), new Vec3(0, -1, 1), false);
+        check(ground.impact() && ground.position().equals(new Vec3(0, floor, north - 4.75)),
+            "Ground contact stops even an RV that has yet to enter");
+        var roof = ZombossRvMotion.advance(new Vec3(0, ZombossArena.CEILING - 3, 0), new Vec3(1, 1, 0), true);
+        check(roof.impact() && roof.position().equals(new Vec3(.5, ZombossArena.CEILING - ZombossProjectile.RV_HEIGHT, 0)),
+            "The RV stops at the first point of ceiling contact");
+        var exit = ZombossRvMotion.advance(new Vec3(0, floor + 1, north + 2), new Vec3(0, 0, -.5), true);
+        check(exit.impact() && near(exit.position().z, north + ZombossProjectile.RV_WIDTH * .5), "The north wall stops outward flight");
+    }
+
+    public static void main(String[] args) {
+        rvFlight();
+        Vec3 middle = new Vec3(0, ZombossArena.FLOOR + 6, 0);
+        Vec3 velocity = new Vec3(.35, -.22, .48);
+        double radius = 2;
+        var straight = ZombossBallMotion.advance(middle, velocity, radius);
+        check(straight.center().equals(middle.add(velocity)), "Open-room movement follows the launch vector");
+        check(!straight.bounced() && straight.velocity().equals(velocity), "Flight never steers toward a moving target");
+
+        double east = ZombossArena.MAX_X - radius;
+        double south = ZombossArena.MAX_Z - radius;
+        var corner = ZombossBallMotion.advance(new Vec3(east - .2, middle.y, south - .3), new Vec3(.5, 0, .4), radius);
+        check(corner.bounced() && corner.velocity().equals(new Vec3(-.5, 0, -.4)), "Each wall reflects only its normal component");
+        check(near(corner.center().x, east - .3) && near(corner.center().z, south - .1), "Reflection consumes the rest of the tick inside the room");
+
+        var offEast = ZombossBallMotion.advance(new Vec3(east - .35, middle.y, 0), new Vec3(.7, 0, 0), radius);
+        AABB nearWall = new AABB(east + radius - .1, middle.y - .5, -.1, east + radius, middle.y + .5, .1);
+        check(offEast.intersects(nearWall, radius), "The incoming leg of the bounce can hit a target near the wall");
+        check(!ZombossBallMotion.sweepsSphere(nearWall, offEast.path().get(0), offEast.center(), radius),
+            "Checking just the positions before and after a bounce would miss the wall contact");
+        Vec3 nearWallBall = new Vec3(east + 2.18, middle.y, 0);
+        check(offEast.intersectsSphere(nearWallBall, radius, .25), "Opposite balls can touch along the reflected path");
+        check(!ZombossBallMotion.spheresCollide(offEast.path().get(0), offEast.center(), radius, nearWallBall, .25),
+            "The chord of a reflection misses contact at its turn");
+
+        double floor = ZombossArena.FLOOR + radius;
+        var land = ZombossBallMotion.advance(new Vec3(0, floor + .1, 0), velocity, radius);
+        check(near(land.center().y, floor) && land.velocity().equals(new Vec3(velocity.x, 0, velocity.z)) && !land.bounced(),
+            "The sphere settles at its radius above the floor, retaining its horizontal momentum");
+        double ceiling = ZombossArena.CEILING - radius;
+        var roof = ZombossBallMotion.advance(new Vec3(0, ceiling - .1, 0), new Vec3(.3, .5, .1), radius);
+        check(near(roof.center().y, ceiling) && roof.velocity().equals(new Vec3(.3, 0, .1)), "The roof keeps the entire sphere inside");
+
+        AABB target = new AABB(-.05, -.05, -.05, .05, .05, .05);
+        check(ZombossBallMotion.sweepsSphere(target, new Vec3(-2, .5, 0), new Vec3(2, .5, 0), 1), "A fast sphere cannot skip through a target");
+        check(!ZombossBallMotion.sweepsSphere(target, new Vec3(-2, .9, .9), new Vec3(2, .9, .9), 1),
+            "An empty corner of the search box is outside the sphere");
+        Vec3 left = new Vec3(-8, 0, 0), right = new Vec3(8, 0, 0);
+        check(ZombossBallMotion.spheresCollide(left, right, 1, new Vec3(0, 1.5, 0), .5),
+            "Swept spheres collide at tangency even when neither endpoint overlaps");
+        check(!ZombossBallMotion.spheresCollide(left, right, 1, new Vec3(0, 1.501, 0), .5),
+            "A sphere outside the sum of both radii misses");
+        check(!ZombossBallMotion.spheresCollide(left, right, 1, new Vec3(10, 0, 0), .5),
+            "Collision checks stop at the end of the traveled segment");
+        check(ZombossBallMotion.spheresCollide(Vec3.ZERO, Vec3.ZERO, 1, new Vec3(1, 0, 0), .5)
+                && !ZombossBallMotion.spheresCollide(Vec3.ZERO, Vec3.ZERO, 1, new Vec3(2, 0, 0), .5),
+            "Stationary balls use the same combined-radius test");
+
+        float strength = ZombossBallMotion.weakenedStrength(1, 2.5F);
+        check(near(strength, .85), "A landed snowball immediately reduces the size and damage multiplier");
+        for (int i = 0; i < 4; i++) strength = ZombossBallMotion.weakenedStrength(strength, 2.5F);
+        check(strength == 0, "Repeated opposing elemental hits can dispel a fresh sphere");
+
+        System.out.println("ZombossProjectileTest: " + checks + " checks passed");
+    }
+}

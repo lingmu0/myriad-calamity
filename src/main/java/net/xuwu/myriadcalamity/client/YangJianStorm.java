@@ -3,6 +3,7 @@ package net.xuwu.myriadcalamity.client;
 import com.mojang.blaze3d.vertex.VertexConsumer;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
+import net.minecraft.client.renderer.MultiBufferSource;
 import net.minecraft.util.Mth;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.phys.Vec3;
@@ -45,7 +46,7 @@ final class YangJianStorm {
     }
 
     static void render(ClientLevel level, float partial, Vec3 camera, boolean suppressFlash,
-                       VertexConsumer vertices, Matrix4f pose) {
+                       MultiBufferSource buffers, Matrix4f pose) {
         Vec3 platform = Vec3.atBottomCenterOf(CloudArena.CENTER.above()).subtract(camera);
         if (platform.horizontalDistanceSqr() > 75 * 75 || Math.abs(platform.y) > 60) return;
         double amount = Mth.lerp(partial, previousCoverage, coverage);
@@ -53,14 +54,19 @@ final class YangJianStorm {
         double time = level.getGameTime() + (double) partial;
         Flash blue = Flash.at(time, false), crimson = Flash.at(time, true);
         double blueAmount = amount * (1 - severity), redAmount = amount * severity;
-        double blueGlow = suppressFlash ? 0 : blue.light() * blueAmount;
-        double redGlow = suppressFlash ? 0 : crimson.light() * redAmount;
+        double blueFlash = blue.light() * blueAmount, redFlash = crimson.light() * redAmount;
+        double blueGlow = suppressFlash ? 0 : blueFlash;
+        double redGlow = suppressFlash ? 0 : redFlash;
 
+        VertexConsumer vertices = CombatEffectRenderLayer.translucentBuffer(buffers);
         haze(vertices, pose, platform, amount, severity, blueGlow + redGlow);
         clouds(vertices, pose, platform, time, amount, severity, blue, crimson, blueGlow, redGlow, 1);
         clouds(vertices, pose, platform, time, amount, severity, blue, crimson, blueGlow, redGlow, 0);
-        if (blue.light() * blueAmount > 0) lightning(vertices, pose, platform, blue, false, blueAmount);
-        if (crimson.light() * redAmount > 0) lightning(vertices, pose, platform, crimson, true, redAmount);
+        if (blueFlash > 0 || redFlash > 0) {
+            VertexConsumer lightningVertices = CombatEffectRenderLayer.additiveBuffer(buffers);
+            if (blueFlash > 0) lightning(lightningVertices, pose, platform, blue, false, blueAmount);
+            if (redFlash > 0) lightning(lightningVertices, pose, platform, crimson, true, redAmount);
+        }
     }
 
     private static void clouds(VertexConsumer v, Matrix4f pose, Vec3 center, double time, double amount,
@@ -102,8 +108,10 @@ final class YangJianStorm {
 
     private static void haze(VertexConsumer v, Matrix4f pose, Vec3 center, double amount, double severity, double glow) {
         int color = mix(mix(0x51596A, 0x432839, severity), 0xB07991, glow * .16);
+        double alpha = amount * (.57 + severity * .20);
+        if (ShaderPackSupport.pass() == ShaderPackSupport.Pass.COLOR) alpha *= .38;
         int bottom = YangJianVisuals.tint(color, 0);
-        int middle = YangJianVisuals.tint(color, amount * (.57 + severity * .20));
+        int middle = YangJianVisuals.tint(color, alpha);
         for (int i = 0; i < 48; i++) {
             double a = i * Math.PI / 24, b = (i + 1) * Math.PI / 24;
             Vec3 first = YangJianVisuals.radial(center, a, 93), second = YangJianVisuals.radial(center, b, 93);

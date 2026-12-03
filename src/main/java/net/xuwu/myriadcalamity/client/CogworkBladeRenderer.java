@@ -37,6 +37,7 @@ public final class CogworkBladeRenderer extends EntityRenderer<CogworkBlade> {
     public CogworkBladeRenderer(EntityRendererProvider.Context context) { super(context);shadowRadius=0; }
 
     @Override public void render(CogworkBlade blade,float yaw,float partial,PoseStack pose,MultiBufferSource buffers,int light) {
+        if (ShaderPackSupport.pass() == ShaderPackSupport.Pass.SHADOW) return;
         pose.pushPose();
         Vec3 velocity=blade.getDeltaMovement();
         if(velocity.lengthSqr()>1E-7)pose.mulPose(new Quaternionf().rotationTo(new Vector3f(0,0,1),

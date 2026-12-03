@@ -18,15 +18,25 @@ final class ShaderPackSupport {
         return HOOKS.shadow().getAsBoolean() ? Pass.SHADOW : Pass.COLOR;
     }
 
+    static boolean active() {
+        return pass() != Pass.ORIGINAL;
+    }
+
     private static Hooks findHooks() {
+        Hooks iris = irisHooks("net.irisshaders.iris.api.v0.IrisApi");
+        if (iris != null) return iris;
+        Hooks legacyOculus = irisHooks("net.coderbot.iris.api.v0.IrisApi");
+        return legacyOculus != null ? legacyOculus : optiFineHooks();
+    }
+
+    private static Hooks irisHooks(String apiClassName) {
         try {
-            // Oculus also exposes the Iris v0 compatibility API.
-            Class<?> iris = Class.forName("net.irisshaders.iris.api.v0.IrisApi");
+            Class<?> iris = Class.forName(apiClassName);
             Object api = iris.getMethod("getInstance").invoke(null);
             return new Hooks(booleanMethod(iris.getMethod("isShaderPackInUse"), api),
                 booleanMethod(iris.getMethod("isRenderingShadowPass"), api));
         } catch (ReflectiveOperationException | LinkageError | SecurityException ignored) {
-            return optiFineHooks();
+            return null;
         }
     }
 

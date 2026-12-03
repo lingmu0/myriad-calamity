@@ -26,6 +26,7 @@ import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
+import net.minecraftforge.eventbus.api.Event;
 import net.minecraftforge.eventbus.api.SubscribeEvent;
 import net.minecraftforge.fml.common.Mod;
 import net.minecraftforge.event.entity.EntityJoinLevelEvent;
@@ -77,9 +78,9 @@ public final class CloudArena {
             returnHome(player, data);
             return;
         }
-        // A previous interrupted challenge must return before a fresh ticket can be made.
-        if (data.returns.containsKey(player.getUUID())) {
-            returnHome(player, data);
+        if (data.returns.remove(player.getUUID()) != null) data.setDirty();
+        if (DivineArena.inDivineRealm(player.level()) || ZombossArena.inRealm(player.level())) {
+            message(player, "cloud_stand_safely");
             return;
         }
         if (data.owner != null) {
@@ -101,6 +102,7 @@ public final class CloudArena {
         }
         refreshTicket(arena);
         buildOnce(arena, data);
+        preloadArenaChunks(arena);
         data.returns.put(player.getUUID(), new CloudArenaData.ReturnPoint(player.level().dimension().location().toString(),
             player.getX(), player.getY(), player.getZ(), player.getYRot(), player.getXRot()));
         data.owner = player.getUUID();
@@ -115,7 +117,11 @@ public final class CloudArena {
             boss.setArena(CENTER, player.getUUID());
             boss.prepareForArena(PREPARATION);
             data.boss = boss.getUUID();
-            if (!arena.addFreshEntity(boss)) boss = null;
+            if (arena.addFreshEntity(boss)) {
+                data.activeBoss = boss;
+            } else {
+                boss = null;
+            }
         }
         if (boss == null) {
             release(arena, data);
@@ -188,18 +194,25 @@ public final class CloudArena {
             if (arena.getDifficulty() == Difficulty.PEACEFUL) {
                 message(owner, "cloud_peaceful");
                 release(arena, data);
-            } else if (data.boss != null) {
-                Entity entity = arena.getEntity(data.boss);
-                if (entity instanceof YangJian boss && boss.isTrialComplete()) {
+            } else {
+                Entity entity = data.boss == null ? null : arena.getEntity(data.boss);
+                YangJian registeredBoss = entity instanceof YangJian found ? found : null;
+                YangJian activeBoss = data.activeBoss;
+                if (activeBoss != null && !activeBoss.getUUID().equals(data.boss)) activeBoss = null;
+                YangJian boss = registeredBoss != null ? registeredBoss : activeBoss;
+                if (boss != null && boss.isTrialComplete()) {
                     data.fighting = false;
                     if (!data.rewarded.contains(owner.getUUID())) data.pendingRewards.add(owner.getUUID());
                     data.setDirty();
                     // P3 is a real death: let its final animation finish while return becomes available.
                     if (boss.phase() < 3) boss.discard();
                     message(owner, boss.phase() >= 3 ? "cloud_p3_complete" : boss.phase() >= 2 ? "cloud_p2_complete" : "cloud_p1_complete");
-                } else if (!(entity instanceof YangJian boss) || !boss.isAlive()) {
+                } else if (CloudArenaData.isMissingBossInterrupted(registeredBoss != null,
+                        activeBoss != null && activeBoss.isAlive(), now - data.createdAt) || (boss != null && !boss.isAlive())) {
                     message(owner, "cloud_interrupted");
                     release(arena, data);
+                } else if (boss == null) {
+                    refreshTicket(arena);
                 } else {
                     weather = boss.weather();
                     if (now < data.startsAt && now % 20 == 0) {
@@ -214,7 +227,12 @@ public final class CloudArena {
             if (now % 20 == 0) deliverReward(player, data);
             boolean isOwner = player.getUUID().equals(data.owner);
             if (data.returns.containsKey(player.getUUID()) && !isOwner && player.isAlive()) {
-                returnHome(player, data);
+                if (inCloudRealm(player.level())) {
+                    returnHome(player, data);
+                } else {
+                    data.returns.remove(player.getUUID());
+                    data.setDirty();
+                }
             } else if (inCloudRealm(player.level()) && !player.isSpectator()) {
                 if (!isOwner) {
                     returnHome(player, data);
@@ -229,6 +247,14 @@ public final class CloudArena {
                     message(player, "cloud_boundary");
                 }
                 if (!data.fighting && now % 60 == 0) message(player, "cloud_return_ready");
+            }
+        }
+    }
+
+    private static void preloadArenaChunks(ServerLevel arena) {
+        for (int cx = -2; cx <= 1; cx++) {
+            for (int cz = -2; cz <= 1; cz++) {
+                arena.getChunk(cx, cz);
             }
         }
     }
@@ -265,18 +291,20 @@ public final class CloudArena {
     private static void release(ServerLevel arena, CloudArenaData data) {
         if (data.boss != null) {
             Entity boss = arena.getEntity(data.boss);
-            if (boss instanceof YangJian) boss.discard();
+            if (boss instanceof YangJian) {
+                boss.discard();
+            } else if (data.activeBoss != null && data.boss.equals(data.activeBoss.getUUID())) {
+                data.activeBoss.discard();
+            }
         }
-        // An encounter that ends while its owner is already elsewhere (they died and respawned, or
-        // logged out away from the realm) leaves nothing to travel back to. Keeping that stale
-        // ticket would swallow their next talisman use as a no-op return, so the fight could not be
-        // started again. The ticket lives on only while the owner still stands in the realm.
+        // Keep the return ticket while the owner still needs to leave the realm.
         if (data.owner != null) {
             ServerPlayer owner = arena.getServer().getPlayerList().getPlayer(data.owner);
             if (owner == null || !inCloudRealm(owner.level())) data.returns.remove(data.owner);
         }
         data.owner = null;
         data.boss = null;
+        data.activeBoss = null;
         data.fighting = false;
         data.setDirty();
         arena.getChunkSource().removeRegionTicket(TicketType.PORTAL, new ChunkPos(CENTER), TICKET_DISTANCE, CENTER, true);
@@ -315,7 +343,7 @@ public final class CloudArena {
         }
     }
 
-    private static Vec3 findSafe(ServerLevel level, ServerPlayer player, Vec3 origin) {
+    static Vec3 findSafe(ServerLevel level, ServerPlayer player, Vec3 origin) {
         for (int radius = 0; radius <= 4; radius++) {
             for (int y = 0; y <= 12; y++) for (int sign : new int[] {1, -1}) {
                 if (y == 0 && sign == -1) continue;
@@ -351,6 +379,10 @@ public final class CloudArena {
     @SubscribeEvent
     public static void exitInteraction(PlayerInteractEvent.RightClickBlock event) {
         if (!inCloudRealm(event.getLevel())) return;
+        if (event.getItemStack().is(MyriadCalamity.DEBUG_PROJECTILE_STICK.get())) {
+            event.setUseBlock(Event.Result.DENY);
+            return;
+        }
         // Block interactions (beds, fluids, containers) cannot mutate the dedicated arena.
         event.setCanceled(true);
         event.setCancellationResult(InteractionResult.SUCCESS);

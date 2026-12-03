@@ -176,6 +176,49 @@ tasks.register('divineArenaTest', JavaExec) {
     classpath = sourceSets.test.runtimeClasspath
     mainClass = 'net.xuwu.myriadcalamity.world.DivineArenaDataTest'
 }
+tasks.register('zombossProjectileTest', JavaExec) {
+    dependsOn testClasses
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'net.xuwu.myriadcalamity.entity.ZombossProjectileTest'
+}
+tasks.register('zombossArenaTest', JavaExec) {
+    dependsOn testClasses
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'net.xuwu.myriadcalamity.world.ZombossArenaDataTest'
+}
+tasks.register('zombossCombatTest', JavaExec) {
+    dependsOn testClasses
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'net.xuwu.myriadcalamity.entity.ZombossCombatTest'
+}
+tasks.register('zombossDeathSequenceTest', JavaExec) {
+    dependsOn testClasses
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'net.xuwu.myriadcalamity.entity.ZombossDeathSequenceTest'
+}
+tasks.register('zombossRoomClipTest', JavaExec) {
+    dependsOn testClasses
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'net.xuwu.myriadcalamity.client.ZombossRoomClipTest'
+}
+tasks.register('pixelFxViewTest', JavaExec) {
+    dependsOn testClasses
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'net.xuwu.myriadcalamity.client.PixelFxViewTest'
+}
+tasks.register('stevePvpTest', JavaExec) {
+    dependsOn testClasses
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'net.xuwu.myriadcalamity.world.StevePvpTest'
+}
+tasks.named('check') { dependsOn 'stevePvpTest' }
+tasks.register('zombossPortTest', JavaExec) {
+    dependsOn testClasses, 'reobfJar'
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'net.xuwu.myriadcalamity.ZombossPortTest'
+    args tasks.named('jar', Jar).get().archiveFile.get().asFile.absolutePath
+}
+tasks.named('check') { dependsOn 'zombossProjectileTest', 'zombossArenaTest', 'zombossCombatTest', 'zombossDeathSequenceTest', 'zombossRoomClipTest', 'zombossPortTest', 'pixelFxViewTest' }
 tasks.named('check') { dependsOn 'combatTest', 'animationTest', 'yangJianArmTest', 'yangJianCombatTest', 'cloudArenaTest', 'yangJianEffectsTest', 'yangJianHazardTest', 'yangJianDefenseTest', 'yangJianTransitionTest', 'yangJianBeamAimTest', 'battleMusicTest', 'divineDragonCombatTest', 'divineArenaTest' }
 // Tests instantiate NBT and SavedData only; they do not launch a client or server.
 sourceSets.test.compileClasspath += sourceSets.main.compileClasspath
@@ -194,6 +237,7 @@ var generateModMetadata = tasks.register('generateModMetadata', ProcessResources
 sourceSets.main.resources.srcDir generateModMetadata
 
 tasks.named('jar', Jar).configure {
+    from(['LICENSE', 'NOTICE.md']) { into 'META-INF' }
     manifest {
         attributes(["Specification-Title"     : mod_id,
                     "Specification-Vendor"    : mod_authors,

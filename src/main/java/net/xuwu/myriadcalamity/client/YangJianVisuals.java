@@ -1,6 +1,9 @@
 package net.xuwu.myriadcalamity.client;
 
+import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
+import net.minecraft.client.renderer.LightTexture;
+import net.minecraft.client.renderer.texture.OverlayTexture;
 import net.minecraft.util.Mth;
 import net.minecraft.world.phys.Vec3;
 import org.joml.Matrix4f;
@@ -9,10 +12,10 @@ import org.joml.Matrix4f;
 final class YangJianVisuals {
     record Palette(int glow, int body, int core) {}
 
-    static final Palette BLUE = new Palette(0x2862F5, 0x72C2FF, 0xF0FCFF);
+    static final Palette BLUE = new Palette(0x14AEFF, 0x62E8FF, 0xF5FFFF);
     static final Palette RED = new Palette(0xD61646, 0xFF4E6E, 0xFFF4EC);
     static final Palette GOLD = new Palette(0xE87C18, 0xFFD264, 0xFFFCE2);
-    static final Palette SILVER = new Palette(0x6496DE, 0xBFEAFF, 0xFAFFFF);
+    static final Palette SILVER = new Palette(0x64B8FF, 0xC8F2FF, 0xFAFFFF);
 
     static void bolt(VertexConsumer v, Matrix4f pose, Vec3 from, Vec3 to, double width, double scatter,
                      double age, int seed, Palette palette, double opacity, boolean forks) {
@@ -46,9 +49,34 @@ final class YangJianVisuals {
 
     private static void electricSegment(VertexConsumer v, Matrix4f pose, Vec3 from, Vec3 to, Vec3 side, Vec3 up,
                                         double width, Palette palette, double opacity) {
-        cross(v, pose, from, to, side, up, width * 2.95, tint(palette.glow(), opacity * .26));
-        cross(v, pose, from, to, side, up, width * 1.08, tint(palette.body(), opacity * .90));
-        cross(v, pose, from, to, side, up, width * .32, tint(palette.core(), opacity));
+        cross(v, pose, from, to, side, up, width * 2.30, tint(palette.glow(), opacity * .36));
+        cross(v, pose, from, to, side, up, width * 1.05, tint(palette.body(), opacity * .92));
+        cross(v, pose, from, to, side, up, width * .36, tint(palette.core(), opacity));
+    }
+
+    // The effect strips use 64-pixel-wide frames. Sample between the first and last texel centers.
+    static float spriteU(int frame, int frames, float localU) {
+        float inset = .5F / (64 * frames);
+        return Mth.lerp(localU, frame / (float) frames + inset, (frame + 1) / (float) frames - inset);
+    }
+
+    static void texturedVertex(VertexConsumer v, PoseStack.Pose pose, Vec3 point, float u, float t, int color,
+                               float nx, float ny, float nz) {
+        v.vertex(pose.pose(), (float) point.x, (float) point.y, (float) point.z).color(color).uv(u, t)
+            .overlayCoords(OverlayTexture.NO_OVERLAY).uv2(LightTexture.FULL_BRIGHT)
+            .normal(pose.normal(), nx, ny, nz).endVertex();
+    }
+
+    static void groundSprite(VertexConsumer v, PoseStack.Pose pose, Vec3 center, double radius, double rotation,
+                             int frame, int frames, int color) {
+        Vec3 x = new Vec3(Math.cos(rotation) * radius, 0, Math.sin(rotation) * radius);
+        Vec3 z = new Vec3(-x.z, 0, x.x);
+        float u0 = spriteU(frame, frames, 0), u1 = spriteU(frame, frames, 1);
+        float v0 = .5F / 64, v1 = 1 - v0;
+        texturedVertex(v, pose, center.subtract(x).subtract(z), u0, v0, color, 0, 1, 0);
+        texturedVertex(v, pose, center.subtract(x).add(z), u0, v1, color, 0, 1, 0);
+        texturedVertex(v, pose, center.add(x).add(z), u1, v1, color, 0, 1, 0);
+        texturedVertex(v, pose, center.add(x).subtract(z), u1, v0, color, 0, 1, 0);
     }
 
     static void eyeBeam(VertexConsumer v, Matrix4f pose, Vec3 from, Vec3 to, double radius, double age, int seed) {

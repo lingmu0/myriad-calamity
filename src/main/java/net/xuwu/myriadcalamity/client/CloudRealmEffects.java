@@ -64,13 +64,19 @@ public final class CloudRealmEffects extends DimensionSpecialEffects {
 
     @SubscribeEvent
     public static void storm(RenderLevelStageEvent event) {
-        if (event.getStage() != RenderLevelStageEvent.Stage.AFTER_PARTICLES) return;
+        ShaderPackSupport.Pass pass = ShaderPackSupport.pass();
+        if (pass == ShaderPackSupport.Pass.SHADOW) return;
+        // The shader-pack deferred pass can replace the sky before translucent blocks render.
+        RenderLevelStageEvent.Stage stage = pass == ShaderPackSupport.Pass.COLOR
+            ? RenderLevelStageEvent.Stage.AFTER_TRANSLUCENT_BLOCKS
+            : RenderLevelStageEvent.Stage.AFTER_CUTOUT_BLOCKS;
+        if (event.getStage() != stage) return;
         Minecraft minecraft = Minecraft.getInstance();
         if (!YangJianStorm.visible(minecraft.level) || event.getCamera().getFluidInCamera() != FogType.NONE) return;
         var buffers = minecraft.renderBuffers().bufferSource();
         YangJianStorm.render(minecraft.level, event.getPartialTick(),
             event.getCamera().getPosition(), minecraft.options.hideLightningFlash().get(),
-            CombatEffectRenderLayer.buffer(buffers), event.getPoseStack().last().pose());
-        CombatEffectRenderLayer.flush(buffers);
+            buffers, event.getPoseStack().last().pose());
+        CombatEffectRenderLayer.flushWorld(buffers);
     }
 }

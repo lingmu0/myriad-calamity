@@ -1,6 +1,7 @@
 package net.xuwu.myriadcalamity.config;
 
 import net.minecraftforge.common.ForgeConfigSpec;
+import net.xuwu.myriadcalamity.entity.ZombossTombstoneRules;
 
 /** Common server configuration for the boss encounters. */
 public final class MyriadConfig {
@@ -17,6 +18,10 @@ public final class MyriadConfig {
     public static final double DEFAULT_HOUND_DAMAGE = 5.0D;
     public static final double DEFAULT_DIVINE_DRAGON_HEALTH = 800.0D;
     public static final double DEFAULT_DIVINE_DRAGON_DAMAGE = 10.0D;
+    public static final double DEFAULT_ZOMBOSS_HEALTH = 260.0D;
+    public static final double DEFAULT_ZOMBOSS_DAMAGE = 12.0D;
+    public static final double DEFAULT_ZOMBOSS_SUMMON_HEALTH_MULTIPLIER = 1.0D;
+    public static final double DEFAULT_ZOMBOSS_SUMMON_DAMAGE_MULTIPLIER = 1.0D;
     public static final ForgeConfigSpec SPEC;
     public static final ForgeConfigSpec.DoubleValue DANCER_HEALTH;
     public static final ForgeConfigSpec.DoubleValue DANCER_DAMAGE;
@@ -31,6 +36,16 @@ public final class MyriadConfig {
     public static final ForgeConfigSpec.DoubleValue HOUND_DAMAGE;
     public static final ForgeConfigSpec.DoubleValue DIVINE_DRAGON_HEALTH;
     public static final ForgeConfigSpec.DoubleValue DIVINE_DRAGON_DAMAGE;
+
+    public static final ForgeConfigSpec.IntValue ZOMBOSS_SUMMON_LIMIT;
+    public static final ForgeConfigSpec.IntValue ZOMBOSS_TOMBSTONE_LIMIT;
+    public static final ForgeConfigSpec.DoubleValue ZOMBOSS_HEALTH;
+    public static final ForgeConfigSpec.DoubleValue ZOMBOSS_DAMAGE;
+    public static final ForgeConfigSpec.DoubleValue ZOMBOSS_SUMMON_HEALTH_MULTIPLIER;
+    public static final ForgeConfigSpec.DoubleValue ZOMBOSS_SUMMON_DAMAGE_MULTIPLIER;
+    public static final ForgeConfigSpec.DoubleValue STEVE_HEALTH;
+    public static final ForgeConfigSpec.DoubleValue STEVE_DAMAGE;
+    public static final ForgeConfigSpec.BooleanValue STEVE_BLOCK_PLACEMENT;
 
     static {
         ForgeConfigSpec.Builder builder = new ForgeConfigSpec.Builder();
@@ -69,6 +84,28 @@ public final class MyriadConfig {
         DIVINE_DRAGON_DAMAGE = builder.comment("Base damage for the Divine Dragon's wind blades and lightning strikes.")
             .defineInRange("damage", DEFAULT_DIVINE_DRAGON_DAMAGE, .1D, 1_000.0D);
         builder.pop();
+        builder.push("zomboss");
+        ZOMBOSS_HEALTH = builder.comment("Maximum health for a newly started Dr. Zomboss challenge.")
+            .defineInRange("health", DEFAULT_ZOMBOSS_HEALTH, 1.0D, 1_000_000.0D);
+        ZOMBOSS_DAMAGE = builder.comment("Base Dr. Zomboss attack damage. Individual moves scale from their normal damage.")
+            .defineInRange("damage", DEFAULT_ZOMBOSS_DAMAGE, 0.1D, 1_000.0D);
+        ZOMBOSS_SUMMON_HEALTH_MULTIPLIER = builder.comment("Maximum health multiplier for newly spawned Dr. Zomboss summons.")
+            .defineInRange("summonHealthMultiplier", DEFAULT_ZOMBOSS_SUMMON_HEALTH_MULTIPLIER, 0.1D, 100.0D);
+        ZOMBOSS_SUMMON_DAMAGE_MULTIPLIER = builder.comment("Outgoing damage multiplier for Dr. Zomboss summons.")
+            .defineInRange("summonDamageMultiplier", DEFAULT_ZOMBOSS_SUMMON_DAMAGE_MULTIPLIER, 0.1D, 100.0D);
+        ZOMBOSS_SUMMON_LIMIT = builder.comment("Maximum number of summons in a new Dr. Zomboss challenge. At most one can be a mutant.")
+            .defineInRange("summonLimit", 10, 1, 32);
+        ZOMBOSS_TOMBSTONE_LIMIT = builder.comment("Maximum number of active tombstones in a new Dr. Zomboss challenge. Set to 0 to disable tombstones.")
+            .defineInRange("tombstoneLimit", ZombossTombstoneRules.DEFAULT_LIMIT, 0, 32);
+        builder.pop();
+        builder.push("steve");
+        STEVE_HEALTH = builder.comment("Maximum health of a newly spawned Steve boss.")
+            .defineInRange("steveHealth", 220.0, 20.0, 1_000_000.0);
+        STEVE_DAMAGE = builder.comment("Multiplier for Steve's PvP attack damage.")
+            .defineInRange("steveDamage", 1.0, 0.1, 100.0);
+        STEVE_BLOCK_PLACEMENT = builder.comment("Allow Steve to place and automatically restore temporary combat terrain.")
+            .define("steveBlockPlacement", true);
+        builder.pop();
         SPEC = builder.build();
     }
 
@@ -102,6 +139,20 @@ public final class MyriadConfig {
     public static float divineDragonDamage() { return DIVINE_DRAGON_DAMAGE.get().floatValue(); }
     public static float scaleDivineDragonDamage(float normalDamage) {
         return normalDamage * divineDragonDamage() / (float) DEFAULT_DIVINE_DRAGON_DAMAGE;
+    }
+
+    public static float zombossHealth() { return configuredFloat(ZOMBOSS_HEALTH); }
+    public static float scaleZombossDamage(float normalDamage) {
+        return normalDamage * (configuredFloat(ZOMBOSS_DAMAGE) / (float) DEFAULT_ZOMBOSS_DAMAGE);
+    }
+    public static float zombossSummonHealthMultiplier() { return configuredFloat(ZOMBOSS_SUMMON_HEALTH_MULTIPLIER); }
+    public static float zombossSummonDamageMultiplier() { return configuredFloat(ZOMBOSS_SUMMON_DAMAGE_MULTIPLIER); }
+    public static float steveHealth() { return configuredFloat(STEVE_HEALTH); }
+    public static float steveDamage() { return configuredFloat(STEVE_DAMAGE); }
+    public static boolean steveBlockPlacement() { return !SPEC.isLoaded() || STEVE_BLOCK_PLACEMENT.get(); }
+
+    private static float configuredFloat(ForgeConfigSpec.DoubleValue value) {
+        return (SPEC.isLoaded() ? value.get() : value.getDefault()).floatValue();
     }
 
     private MyriadConfig() {}

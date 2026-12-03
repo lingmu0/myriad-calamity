@@ -17,6 +17,8 @@ import net.xuwu.myriadcalamity.MyriadCalamity;
 import net.xuwu.myriadcalamity.entity.DivineDragon;
 import net.xuwu.myriadcalamity.entity.DivineDragonHitboxes;
 import net.xuwu.myriadcalamity.entity.DivineDragonMath;
+import net.xuwu.myriadcalamity.world.DivineArena;
+import org.joml.Matrix3f;
 import org.joml.Matrix4f;
 
 /**
@@ -29,6 +31,7 @@ import org.joml.Matrix4f;
 public final class DivineDragonRenderer extends MobRenderer<DivineDragon, DivineDragonModel> {
     public static final float MODEL_SCALE = 2.25F;
     public static final ResourceLocation TEXTURE = MyriadCalamity.id("textures/entity/divine_dragon.png");
+    private final GroundProbe groundProbe = new GroundProbe();
 
     public DivineDragonRenderer(EntityRendererProvider.Context context) {
         super(context, new DivineDragonModel(context.getResourceManager()), 0.0F);
@@ -49,7 +52,8 @@ public final class DivineDragonRenderer extends MobRenderer<DivineDragon, Divine
         public void render(PoseStack pose, MultiBufferSource buffers, int light, DivineDragon boss,
                            float limbSwing, float limbSwingAmount, float partial, float age,
                            float headYaw, float headPitch) {
-            if (boss.isInvisible() || boss.isIntroConcealed(partial)) return;
+            if (ShaderPackSupport.pass() == ShaderPackSupport.Pass.SHADOW
+                    || boss.isInvisible() || boss.isIntroConcealed(partial)) return;
             VertexConsumer vc = buffers.getBuffer(RenderType.entityTranslucentCull(TEXTURE));
             getParentModel().renderGlowShells(pose, vc, LivingEntityRenderer.getOverlayCoords(boss, 0.0F), 1.0F);
         }
@@ -81,15 +85,22 @@ public final class DivineDragonRenderer extends MobRenderer<DivineDragon, Divine
         // Stay completely concealed until the colossal Sakura Tree lightning strike & white flash reveal the boss!
         if (boss.isIntroConcealed(partial)) return;
 
+        int act = boss.action();
+        boolean arena = boss.isArenaBoss() || boss.level().dimension().equals(DivineArena.LEVEL);
+        float bodyRot = Mth.rotLerp(partial, boss.yBodyRotO, boss.yBodyRot);
+        double lift = !arena && (act == DivineDragon.STAGGER_COLLAPSE || boss.isDissolving())
+            ? groundLift(boss, partial, bodyRot) : 0.0;
+        pose.pushPose();
+        pose.translate(0.0, lift, 0.0);
         super.render(boss, yaw, partial, pose, buffers, light);
-        if (boss.isDissolving()) return;
+        pose.popPose();
+        if (boss.isDissolving() || ShaderPackSupport.pass() == ShaderPackSupport.Pass.SHADOW) return;
 
         VertexConsumer v = CombatEffectRenderLayer.buffer(buffers);
         Matrix4f mat = pose.last().pose();
-        double floorOffset = boss.isArenaBoss() ? (129.05 - boss.getY()) : -21.0;
+        double floorOffset = arena ? (129.05 - boss.getY()) : -21.0;
 
         // 1. Sleek layered jade-white wind exclusion perimeter around the base
-        int act = boss.action();
         float actAge = Math.max(0.0F, boss.actionAge(partial));
         double barrierFade = act == DivineDragon.INTRO_AWAKEN
             ? Mth.clamp((actAge - DivineDragonMath.INTRO_REVEAL_TICK) / 24.0F, 0.0F, 1.0F)
@@ -102,10 +113,8 @@ public final class DivineDragonRenderer extends MobRenderer<DivineDragon, Divine
             YangJianVisuals.ring(v, mat, base.add(0, 0.05, 0), DivineDragonMath.EXCLUSION_RADIUS,
                 0.10, YangJianVisuals.tint(DivineDragonVfx.JADE.core(), 0.48 * pulse));
         }
-        float bodyRot = Mth.rotLerp(partial, boss.yBodyRotO, boss.yBodyRot);
-
         // 2. Live Seven-Branched Sword slash arc ribbon during sword-swing actions (makes wind blades visibly rip off the blade!)
-        if (boss.isSwordSlashAction(act) && actAge >= 8.0F) {
+        if (boss.isSwordSlashAction(act) && actAge > DivineDragon.ATTACK_BLEND_TICKS) {
             renderSwordSwingTrail(v, mat, boss, act, actAge, bodyRot);
         }
 
@@ -122,7 +131,11 @@ public final class DivineDragonRenderer extends MobRenderer<DivineDragon, Divine
         // 5. Stagger Collapse sacred golden head weakpoint resonance ring
         if (act == DivineDragon.STAGGER_COLLAPSE) {
             double sPulse = 0.65 + 0.35 * Math.sin(actAge * 0.35);
-            Vec3 headRel = boss.headWorldOffset();
+            float time = DivineDragonMath.staggerAnimationSeconds(actAge);
+            double[] head = new double[3];
+            DivineDragonHitboxes.sampleWorld("stagger_collapse", time, DivineDragonHitboxes.HEAD,
+                0.0, lift, 0.0, bodyRot, head);
+            Vec3 headRel = new Vec3(head[0], head[1], head[2]);
             YangJianVisuals.ring(v, mat, headRel.add(0, -1.5, 0), 7.8, 0.28,
                 YangJianVisuals.tint(DivineDragonVfx.GOLD.core(), 0.65 * sPulse));
             DivineDragonVfx.drawPolygonRing(v, mat, headRel.add(0, -1.3, 0), 8.6, 6, actAge * 0.14, 0.16,
@@ -130,10 +143,56 @@ public final class DivineDragonRenderer extends MobRenderer<DivineDragon, Divine
         }
     }
 
+    private double groundLift(DivineDragon boss, float partial, float bodyRot) {
+        // Measure the same blended pose and shell that will be drawn by super.render.
+        // This also covers fractional frames and transitions from attack clips.
+        float age = getBob(boss, partial);
+        DivineDragonModel model = getModel();
+        model.setupAnim(boss, 0.0F, 0.0F, age, 0.0F, 0.0F);
+
+        PoseStack probePose = new PoseStack();
+        setupRotations(boss, probePose, age, bodyRot, partial);
+        probePose.scale(-MODEL_SCALE, -MODEL_SCALE, MODEL_SCALE);
+        probePose.translate(0.0F, -1.501F, 0.0F);
+        groundProbe.lowestY = 0.001F;
+        model.renderToBuffer(probePose, groundProbe, 0, 0, 1.0F, 1.0F, 1.0F, 1.0F);
+        model.renderGlowShells(probePose, groundProbe, 0, 1.0F);
+        return Math.max(0.0, 0.001 - groundProbe.lowestY);
+    }
+
+    private static final class GroundProbe implements VertexConsumer {
+        private float lowestY;
+
+        @Override
+        public VertexConsumer vertex(Matrix4f matrix, float x, float y, float z) {
+            float height = matrix.m01() * x + matrix.m11() * y + matrix.m21() * z + matrix.m31();
+            lowestY = Math.min(lowestY, height);
+            return this;
+        }
+
+        @Override
+        public VertexConsumer vertex(double x, double y, double z) {
+            lowestY = Math.min(lowestY, (float) y);
+            return this;
+        }
+
+        @Override public VertexConsumer color(int r, int g, int b, int a) { return this; }
+        @Override public VertexConsumer uv(float u, float v) { return this; }
+        @Override public VertexConsumer overlayCoords(int u, int v) { return this; }
+        @Override public VertexConsumer uv2(int u, int v) { return this; }
+        @Override public VertexConsumer normal(float x, float y, float z) { return this; }
+        @Override public VertexConsumer normal(Matrix3f matrix, float x, float y, float z) { return this; }
+        @Override public void endVertex() {}
+        @Override public void defaultColor(int r, int g, int b, int a) {}
+        @Override public void unsetDefaultColor() {}
+    }
+
     private static void renderSwordSwingTrail(VertexConsumer v, Matrix4f mat, DivineDragon boss,
                                               int act, float actAge, float bodyRot) {
         String clip = DivineDragon.clipNameForAction(act);
         float nowSec = actAge / 20.0F;
+        // Baked anchors match the visible sword once the model has finished entering this clip.
+        float firstSec = Math.max(DivineDragon.ATTACK_BLEND_TICKS / 20.0F, nowSec - 0.34F);
         double[] tmpS = new double[3];
         double[] tmpC = new double[3];
         int samples = 9;
@@ -142,7 +201,7 @@ public final class DivineDragonRenderer extends MobRenderer<DivineDragon, Divine
         double totalTravel = 0.0;
         Vec3 prev = null;
         for (int i = 0; i < samples; i++) {
-            float tSec = Math.max(0.0F, nowSec - 0.34F * (1.0F - (float) i / (samples - 1)));
+            float tSec = Mth.lerp((float) i / (samples - 1), firstSec, nowSec);
             DivineDragonHitboxes.sampleWorld(clip, tSec, DivineDragonHitboxes.SWORD, 0, 0, 0, bodyRot, tmpS);
             DivineDragonHitboxes.sampleWorld(clip, tSec, DivineDragonHitboxes.CHEST, 0, 0, 0, bodyRot, tmpC);
             Vec3 sw = new Vec3(tmpS[0], tmpS[1], tmpS[2]);

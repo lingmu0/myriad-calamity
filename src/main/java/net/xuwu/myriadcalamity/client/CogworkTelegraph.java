@@ -30,6 +30,7 @@ public final class CogworkTelegraph {
     @SubscribeEvent
     public static void renderLevel(RenderLevelStageEvent event) {
         if(event.getStage()!=RenderLevelStageEvent.Stage.AFTER_PARTICLES)return;
+        if (ShaderPackSupport.pass() == ShaderPackSupport.Pass.SHADOW) return;
         Minecraft minecraft=Minecraft.getInstance();
         if(minecraft.level==null)return;
         float partial=event.getPartialTick();

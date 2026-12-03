@@ -13,13 +13,20 @@ import net.minecraft.sounds.SoundSource;
 import net.minecraft.util.Mth;
 import net.minecraft.world.entity.Entity;
 import net.minecraftforge.api.distmarker.Dist;
+import net.minecraftforge.client.event.RenderLevelStageEvent;
 import net.minecraftforge.event.TickEvent;
+import net.minecraftforge.event.entity.player.PlayerInteractEvent;
+import net.minecraftforge.eventbus.api.EventPriority;
 import net.minecraftforge.eventbus.api.SubscribeEvent;
 import net.minecraftforge.fml.common.Mod;
 import net.xuwu.myriadcalamity.MyriadCalamity;
 import net.xuwu.myriadcalamity.entity.CogworkDancer;
 import net.xuwu.myriadcalamity.entity.DivineDragon;
 import net.xuwu.myriadcalamity.entity.YangJian;
+import net.xuwu.myriadcalamity.entity.Zomboss;
+import net.xuwu.myriadcalamity.item.DebugProjectileStickItem;
+import net.xuwu.myriadcalamity.network.PixelFxNetwork;
+import net.xuwu.myriadcalamity.world.PixelFx;
 
 @Mod.EventBusSubscriber(modid = MyriadCalamity.ID, value = Dist.CLIENT)
 public final class ClientEvents {
@@ -28,6 +35,7 @@ public final class ClientEvents {
     private static final int SOURCE_DANCER = 1;
     private static final int SOURCE_YANG_JIAN = 2;
     private static final int SOURCE_DIVINE_DRAGON = 3;
+    private static final int SOURCE_ZOMBOSS = 4;
 
     // Exact measured Vorbis stream lengths in 20-TPS ticks for seamless tail-to-head loop crossfading
     private static final int TICKS_DIVINE_DRAGON_P1 = 2691;
@@ -37,6 +45,7 @@ public final class ClientEvents {
     private static final int TICKS_DANCER_P3 = 1120;
     private static final int TICKS_DANCER_P4 = 760;
     private static final int TICKS_YANG_JIAN_MAIN = 8508;
+    private static final int TICKS_ZOMBOSS_BATTLE = 2490;
 
     private static CrossfadingMusicInstance battleMusic;
     private static final List<CrossfadingMusicInstance> fadingOutTracks = new ArrayList<>();
@@ -45,6 +54,27 @@ public final class ClientEvents {
     private static UUID musicEntity;
     private static int musicSource = SOURCE_NONE;
     private static int yangJianTrack = -1;
+
+    static {
+        PixelFx.registerClient(PixelFxClient::spawnLocal);
+    }
+
+    @SubscribeEvent
+    public static void adjustDebugStick(PlayerInteractEvent.LeftClickEmpty event) {
+        if (event.getEntity().isShiftKeyDown() && event.getItemStack().getItem() instanceof DebugProjectileStickItem) {
+            PixelFxNetwork.sendDebugStickAdjust();
+        }
+    }
+
+    @SubscribeEvent
+    public static void tickPixelFx(TickEvent.ClientTickEvent event) {
+        if (event.phase == TickEvent.Phase.END) PixelFxClient.tick(Minecraft.getInstance());
+    }
+
+    @SubscribeEvent(priority = EventPriority.HIGHEST)
+    public static void renderPixelFx(RenderLevelStageEvent event) {
+        PixelFxClient.render(event);
+    }
 
     @SubscribeEvent
     public static void battleMusic(TickEvent.ClientTickEvent event) {
@@ -60,6 +90,8 @@ public final class ClientEvents {
         double nearestDragonDistance = MUSIC_RANGE_SQUARED;
         YangJian nearestYangJian = null;
         double nearestYangJianDistance = MUSIC_RANGE_SQUARED;
+        Zomboss nearestZomboss = null;
+        double nearestZombossDistance = MUSIC_RANGE_SQUARED;
         CogworkDancer nearestDancer = null;
         double nearestDancerDistance = MUSIC_RANGE_SQUARED;
         for (Entity entity : minecraft.level.entitiesForRendering()) {
@@ -74,6 +106,12 @@ public final class ClientEvents {
                 if (distance < nearestYangJianDistance) {
                     nearestYangJian = yangJian;
                     nearestYangJianDistance = distance;
+                }
+            } else if (entity instanceof Zomboss zomboss && zomboss.isAlive() && !zomboss.isDying()) {
+                double distance = zomboss.distanceToSqr(minecraft.player);
+                if (distance < nearestZombossDistance) {
+                    nearestZomboss = zomboss;
+                    nearestZombossDistance = distance;
                 }
             } else if (entity instanceof CogworkDancer dancer && dancer.isAlive()) {
                 double distance = dancer.distanceToSqr(minecraft.player);
@@ -91,11 +129,34 @@ public final class ClientEvents {
             playYangJianMusic(minecraft, nearestYangJian);
             return;
         }
+        if (nearestZomboss != null) {
+            playZombossMusic(minecraft, nearestZomboss);
+            return;
+        }
         if (nearestDancer == null) {
             fadeOutBattleMusic(BattleMusicRules.PHASE_CROSSFADE_TICKS);
             return;
         }
         playDancerMusic(minecraft, nearestDancer);
+    }
+
+    private static void playZombossMusic(Minecraft minecraft, Zomboss boss) {
+        minecraft.getMusicManager().stopPlaying();
+        boolean sameBoss = musicSource == SOURCE_ZOMBOSS && musicEntity != null && musicEntity.equals(boss.getUUID());
+        boolean active = isTrackHealthy(minecraft);
+        SoundEvent track = MyriadCalamity.ZOMBOSS_MUSIC.get();
+
+        if (BattleMusicRules.restartZombossTrack(musicLevel == minecraft.level, sameBoss, active)) {
+            int fadeTicks = 20;
+            fadeOutCurrentOnly(fadeTicks);
+            musicLevel = minecraft.level;
+            musicEntity = boss.getUUID();
+            musicPhase = 1;
+            musicSource = SOURCE_ZOMBOSS;
+            startTrack(minecraft, track, TICKS_ZOMBOSS_BATTLE, fadeTicks);
+            return;
+        }
+        checkLoopCrossfade(minecraft, track, TICKS_ZOMBOSS_BATTLE);
     }
 
     private static void playDivineDragonMusic(Minecraft minecraft, DivineDragon boss) {

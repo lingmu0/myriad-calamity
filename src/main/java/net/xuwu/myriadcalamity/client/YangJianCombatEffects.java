@@ -26,107 +26,114 @@ final class YangJianCombatEffects {
         boolean hasP1Special = action == YangJian.GUARD || action == YangJian.SUMMON_HOUND || action == YangJian.THROW
             || action == YangJian.VAULT_SLAM || action == YangJian.CLOUD_FEINT_THRUST;
         if(strokeDuration==0 && !hasP1Special && boss.phase()<2 && action!=YangJian.TRANSITION)return;
-        VertexConsumer v=CombatEffectRenderLayer.buffer(buffers);
         Matrix4f m=pose.last().pose();
         float age=boss.actionAge(partial);
         float active=boss.stepAge(partial)-boss.stepWindup();
+        boolean phaseTwo=boss.phase()==2;
+        boolean whipHeld=boss.weapon()==3 && !boss.weaponThrown();
+        boolean sweepClone=action==YangJian.SWEEP_BEAM && boss.hasSweepClone();
+        boolean axeImpact=(action==YangJian.AXE_SLAM || action==YangJian.AXE_COMBO && boss.comboStep()==3)
+            && active>=0 && active<9;
+        Vec3 impactCenter=axeImpact?boss.attackPoint().subtract(lerpPos(boss,partial)):Vec3.ZERO;
 
-        // Phase 1 & shared defensive/summon/recall VFX
-        if(action==YangJian.GUARD)guardWard(boss,partial,age,v,m);
-        if(action==YangJian.SUMMON_HOUND)summonHoundAura(boss,partial,age,v,m);
-        if(action==YangJian.THROW && age>=43 && age<54)throwRecallFlash(boss,model,partial,age,v,m);
+        // Finish the ordinary geometry before switching Forge's shared builder.
+        {
+            VertexConsumer v=CombatEffectRenderLayer.buffer(buffers);
+            if(action==YangJian.GUARD && !phaseTwo)guardWard(boss,partial,age,v,m);
+            if(action==YangJian.SUMMON_HOUND)summonHoundAura(boss,partial,age,v,m);
+            if(action==YangJian.THROW && age>=43 && age<54)throwRecallFlash(boss,model,partial,age,v,m);
+            if(action==YangJian.MYRIAD_SWORDS && age>=14 && age<118)myriadSwordHalo(boss,partial,age,v,m);
+            if(action==YangJian.VAULT_SLAM && age>=4 && age<24)vaultLeapAura(boss,partial,age,v,m);
+            if(whipHeld)whip(boss,model,partial,v,m,false);
+            if(action==YangJian.EYE_BLINK_CLEAVE && age>=20 && age<27) {
+                float t=(age-20)/7F;double fade=1-t;
+                YangJianVisuals.impactShockRing(v,m,Vec3.ZERO,.5+t*1.6,.44*fade,.26,YangJianVisuals.RED,fade*.9);
+                YangJianVisuals.impactShockRing(v,m,Vec3.ZERO,.35+t*1.1,.26*fade,.18,YangJianVisuals.GOLD,fade*.85);
+            }
 
-        // Third-eye charge & P3 divine effects
-        eyeCharge(boss,model,partial,v,m);
-        if(boss.phase()==3 || action==YangJian.THIRD_EYE_OPEN)divine(boss,model,partial,age,v,m);
-        if(action==YangJian.SWEEP_BEAM && boss.hasSweepClone()) {
-            sweepCloneVeil(boss,partial,pose,v);
-            sweepCloneModel(boss,model,partial,pose,buffers);
-            v=CombatEffectRenderLayer.buffer(buffers);
-        }
-        if(action==YangJian.MYRIAD_SWORDS && age>=14 && age<118)myriadSwordHalo(boss,partial,age,v,m);
+            // P1 melee combo finisher and vault slam shockwaves
+            YangJianSkill skill=YangJianSkill.forAction(action);
+            if((skill!=null && skill.meleeCombo() && boss.comboStep()==skill.steps()-1 || action==YangJian.VAULT_SLAM)
+                    && active>=0 && active<9) {
+                comboFinisherShock(boss,partial,active,v,m);
+            }
 
-        // Phase 2 axe summon, orbiting aftershock charges, leaping axe aura, draw-slash glint, whip
-        if(action==YangJian.AXE_SUMMON && age<32)axeSummonAura(boss,model,partial,age,v,m);
-        if(boss.phase()==2 && boss.axeTrailCharges()>0)axeAftershock(boss,partial,v,m);
-        if(action==YangJian.AXE_SLAM && age>=8 && age<28)axeLeapAura(boss,partial,age,v,m);
-        if(action==YangJian.VAULT_SLAM && age>=4 && age<24)vaultLeapAura(boss,partial,age,v,m);
-        if((action==YangJian.DRAW_SLASH || action==YangJian.AXE_DRAW_MIXUP && boss.comboStep()==1) && active<0 && active>=-8)
-            drawSlashGlint(boss,model,partial,active,v,m);
-        if(boss.weapon()==3 && !boss.weaponThrown())whip(boss,model,partial,v,m);
-        if(action==YangJian.EYE_BLINK_CLEAVE && age>=20 && age<27) {
-            float t=(age-20)/7F;double fade=1-t;
-            YangJianVisuals.impactShockRing(v,m,Vec3.ZERO,.5+t*1.6,.44*fade,.26,YangJianVisuals.RED,fade*.9);
-            YangJianVisuals.impactShockRing(v,m,Vec3.ZERO,.35+t*1.1,.26*fade,.18,YangJianVisuals.GOLD,fade*.85);
-        }
-
-        // Vanish & reappearance mist-lightning vortex for Invisible Dash
-        if(action==YangJian.INVISIBLE_DASH && (age>=5 && age<12 || age>=17 && age<25)) {
-            float t=age<12?(age-5)/7F:(age-17)/8F;
-            double fade=1-t;
-            YangJianVisuals.impactShockRing(v,m,Vec3.ZERO,.55+t*1.35,.42*fade,.22,YangJianVisuals.SILVER,fade*.85);
-            ring(v,m,Vec3.ZERO,.45+t*1.15,.045,((int)(fade*210)<<24)|0xC4F4FF);
-            for(int i=0;i<8;i++) {
-                double a=i*Math.PI/4+t*.65;
-                Vec3 start=new Vec3(Math.cos(a)*.74,.08,Math.sin(a)*.74);
-                Vec3 top=start.add(Math.cos(a+.3)*.18,3.4*fade,Math.sin(a+.3)*.18);
-                beam(v,m,start,top,.026,((int)(fade*165)<<24)|0xE2FBFF);
-                if(i%2==0) {
-                    YangJianVisuals.bolt(v,m,start,top,.022,.16,age+i*3,boss.getId()+i*29,
-                        YangJianVisuals.SILVER,fade*.72,false);
-                }
+            if(axeImpact && MyriadConfig.showYangJianAttackIndicators() && active<7) {
+                ring(v,m,impactCenter,boss.telegraphRadius(),.068,((int)((1-active/7)*146)<<24)|0xA8E8FF);
             }
         }
 
-        // Giant Thunder Axe P1 -> P2 transition weapon effects
-        if(action==YangJian.TRANSITION)YangJianTransitionEffects.weapon(boss,model,partial,v,m);
+        if(sweepClone)sweepCloneModel(boss,model,partial,pose,buffers);
 
-        // Weapon slash ribbons (all melee swings, divine sweep, axe swings, sword cuts)
-        if(strokeDuration>0 && boss.weapon()!=3 && !boss.weaponThrown() && !boss.isInvisible()
-                && active>=0 && active<strokeDuration+4) {
-            weaponStroke(boss,model,partial,age,active,strokeDuration,v,m);
-        }
-
-        // High-speed sonic thrust/dash lance cones
+        // Each thrust cone and its filaments use the same layer.
         if((action==YangJian.THRUST || action==YangJian.COUNTER || action==YangJian.LIGHTNING_THRUST
                 || (action==YangJian.INVISIBLE_DASH && boss.comboStep()==1)
                 || (action==YangJian.COORDINATED && boss.comboStep()==1)
                 || (action==YangJian.CLOUD_FEINT_THRUST && boss.comboStep()==1)
                 || (action==YangJian.WHIP_LANCE_REEL && boss.comboStep()==1))
                 && active>=0 && active<7 && !boss.isInvisible()) {
-            thrustSonicCone(boss,partial,active,v,m);
+            thrustSonicCone(boss,active,buffers,m);
         }
 
-        // P1 Melee Combo Finisher & Vault Slam volumetric golden shockwave ring
-        YangJianSkill skill=YangJianSkill.forAction(action);
-        if((skill!=null && skill.meleeCombo() && boss.comboStep()==skill.steps()-1 || action==YangJian.VAULT_SLAM) && active>=0 && active<9) {
-            comboFinisherShock(boss,partial,active,v,m);
+        VertexConsumer va=CombatEffectRenderLayer.additiveBuffer(buffers);
+        if(action==YangJian.GUARD && phaseTwo)guardWard(boss,partial,age,va,m);
+        eyeCharge(boss,model,partial,va,m);
+        if(boss.phase()==3 || action==YangJian.THIRD_EYE_OPEN)divine(boss,model,partial,age,va,m);
+        if(sweepClone)sweepCloneVeil(boss,partial,pose,va);
+
+        // Phase 2 axe summon, orbiting aftershock charges, leaping axe aura, draw-slash glint, whip
+        if(action==YangJian.AXE_SUMMON && age<32)axeSummonAura(boss,model,partial,age,va,m);
+        if(phaseTwo && boss.axeTrailCharges()>0)axeAftershock(boss,partial,va,m);
+        if(action==YangJian.AXE_SLAM && age>=8 && age<28)axeLeapAura(boss,partial,age,va,m);
+        if((action==YangJian.DRAW_SLASH || action==YangJian.AXE_DRAW_MIXUP && boss.comboStep()==1) && active<0 && active>=-8)
+            drawSlashGlint(boss,model,partial,active,va,m);
+        if(whipHeld)whip(boss,model,partial,va,m,true);
+
+        // Vanish & reappearance mist-lightning vortex for Invisible Dash
+        if(action==YangJian.INVISIBLE_DASH && (age>=5 && age<12 || age>=17 && age<25)) {
+            float t=age<12?(age-5)/7F:(age-17)/8F;
+            double fade=1-t;
+            YangJianVisuals.impactShockRing(va,m,Vec3.ZERO,.55+t*1.35,.42*fade,.22,YangJianVisuals.SILVER,fade*.85);
+            ring(va,m,Vec3.ZERO,.45+t*1.15,.045,((int)(fade*210)<<24)|0xC4F4FF);
+            for(int i=0;i<8;i++) {
+                double a=i*Math.PI/4+t*.65;
+                Vec3 start=new Vec3(Math.cos(a)*.74,.08,Math.sin(a)*.74);
+                Vec3 top=start.add(Math.cos(a+.3)*.18,3.4*fade,Math.sin(a+.3)*.18);
+                beam(va,m,start,top,.026,((int)(fade*165)<<24)|0xE2FBFF);
+                if(i%2==0) {
+                    YangJianVisuals.bolt(va,m,start,top,.022,.16,age+i*3,boss.getId()+i*29,
+                        YangJianVisuals.SILVER,fade*.72,false);
+                }
+            }
+        }
+
+        // Giant Thunder Axe P1 -> P2 transition weapon effects
+        if(action==YangJian.TRANSITION)YangJianTransitionEffects.weapon(boss,model,partial,va,m);
+
+        // Weapon slash ribbons (all melee swings, divine sweep, axe swings, sword cuts)
+        if(strokeDuration>0 && boss.weapon()!=3 && !boss.weaponThrown() && !boss.isInvisible()
+                && active>=0 && active<strokeDuration+4) {
+            weaponStroke(boss,model,partial,age,active,strokeDuration,va,m);
         }
 
         // P2 Axe Slam / Axe Combo Finisher thunder crater & shockwaves
-        if((action==YangJian.AXE_SLAM || action==YangJian.AXE_COMBO && boss.comboStep()==3)
-                && active>=0 && active<9) {
-            Vec3 position=lerpPos(boss,partial);
-            Vec3 center=boss.attackPoint().subtract(position);
+        if(axeImpact) {
             double radius=boss.telegraphRadius();
             double impFade=Math.max(0,1-active/9.0);
-            YangJianLightningEffects.strike(v,m,center,8.5,Math.min(2.8,radius*.45),.25,active,0,
+            YangJianLightningEffects.strike(va,m,impactCenter,8.5,Math.min(2.8,radius*.45),.25,active,0,
                 boss.getId(),YangJianVisuals.BLUE,1);
-            YangJianVisuals.impactShockRing(v,m,center,.55+active*(radius*.13),.48*impFade,.45,
+            YangJianVisuals.impactShockRing(va,m,impactCenter,.55+active*(radius*.13),.48*impFade,.45,
                 YangJianVisuals.BLUE,impFade*.95);
             if(active<5) {
-                YangJianVisuals.impactShockRing(v,m,center,.35+active*(radius*.18),.28*(1-active/5.0),.24,
+                YangJianVisuals.impactShockRing(va,m,impactCenter,.35+active*(radius*.18),.28*(1-active/5.0),.24,
                     YangJianVisuals.SILVER,(1-active/5.0)*.85);
-            }
-            if(MyriadConfig.showYangJianAttackIndicators() && active<7) {
-                ring(v,m,center,radius,.068,((int)((1-active/7)*146)<<24)|0xA8E8FF);
             }
         }
 
         // P3 Aerial Combo / Divine Judgement / Crimson Sky Plunge aerial dive meteor & touchdown detonation
         if((action==YangJian.AERIAL_COMBO || action==YangJian.DIVINE_JUDGEMENT || action==YangJian.CRIMSON_SKY_PLUNGE)
                 && boss.comboStep()==2 && boss.telegraphShape()==2) {
-            aerialDiveEffects(boss,partial,active,v,m);
+            aerialDiveEffects(boss,partial,active,va,m);
         }
     }
 
@@ -184,12 +191,13 @@ final class YangJianCombatEffects {
         YangJianVisuals.ring(v,m,grip,.3+t*1.25,.055,YangJianVisuals.tint(YangJianVisuals.GOLD.core(),fade*.9));
     }
 
-    private static void thrustSonicCone(YangJian boss,float partial,float active,VertexConsumer v,Matrix4f m) {
+    private static void thrustSonicCone(YangJian boss,float active,MultiBufferSource buffers,Matrix4f m) {
         Vec3 route=boss.dashEnd().subtract(boss.dashStart());
         double len=route.horizontalDistance();
         if(len<.05)return;
         Vec3 dir=new Vec3(route.x/len,0,route.z/len);
         boolean lightning=boss.action()==YangJian.LIGHTNING_THRUST || boss.action()==YangJian.WHIP_LANCE_REEL;
+        VertexConsumer v=lightning?CombatEffectRenderLayer.additiveBuffer(buffers):CombatEffectRenderLayer.buffer(buffers);
         boolean silver=boss.action()==YangJian.INVISIBLE_DASH;
         YangJianVisuals.Palette pal=lightning?YangJianVisuals.BLUE:silver?YangJianVisuals.SILVER:YangJianVisuals.GOLD;
         double fade=active<5?1.0:Math.max(0,1-(active-5)/2.0);
@@ -511,7 +519,7 @@ final class YangJianCombatEffects {
         }
     }
 
-    private static void whip(YangJian boss,YangJianModel model,float partial,VertexConsumer v,Matrix4f m) {
+    private static void whip(YangJian boss,YangJianModel model,float partial,VertexConsumer v,Matrix4f m,boolean additive) {
         float bodyYaw=Mth.rotLerp(partial,boss.yBodyRotO,boss.yBodyRot);
         Vec3 grip=model.heldWeaponPoint(bodyYaw,0,-10.8F/16F,0);
         boolean sweep=boss.action()==YangJian.WHIP_SWEEP || boss.action()==YangJian.WHIP_SPIN
@@ -531,7 +539,7 @@ final class YangJianCombatEffects {
             float retract=active>duration?Mth.clamp((active-duration)/6,0,1):0;
             Vec3 end=new Vec3(Math.cos(direction)*reach,tipY,Math.sin(direction)*reach).lerp(grip.add(0,-1.4,0),retract);
             // Sweeping trailing electric plasma ribbon behind the cracking lightning whip!
-            if(active<duration+3 && retract<.8) {
+            if(additive && active<duration+3 && retract<.8) {
                 double trailFade=(1-retract)*.92;
                 int arcSteps=12;
                 double backSpan=Math.min(progress,0.28)*arc;
@@ -549,15 +557,17 @@ final class YangJianCombatEffects {
                     prevInner=inP;prevOuter=outP;prevA=op;
                 }
             }
-            for(int i=1;i<=24;i++) {
-                double t=i/24D;
-                double bend=Math.sin(t*Math.PI)*.13*(1-progress);
-                Vec3 point=grip.lerp(end,t).add(-Math.sin(direction)*bend,0,Math.cos(direction)*bend);
-                chainLink(v,m,previous,point,i,active<duration);
-                previous=point;
+            if(!additive || active<duration) {
+                for(int i=1;i<=24;i++) {
+                    double t=i/24D;
+                    double bend=Math.sin(t*Math.PI)*.13*(1-progress);
+                    Vec3 point=grip.lerp(end,t).add(-Math.sin(direction)*bend,0,Math.cos(direction)*bend);
+                    chainLink(v,m,previous,point,i,additive);
+                    previous=point;
+                }
             }
             // Crackling lightning envelope + sonic whip-tip thunder flare
-            if(active<duration) {
+            if(additive && active<duration) {
                 YangJianVisuals.bolt(v,m,grip,end,.048,.34,boss.tickCount+partial,boss.getId()+61,
                     YangJianVisuals.BLUE,.92,false);
                 YangJianVisuals.flare(v,m,end,X_AXIS,new Vec3(0,1,0),.58,.95,YangJianVisuals.BLUE);
@@ -565,15 +575,17 @@ final class YangJianCombatEffects {
             }
         } else {
             float charge=sweep?Mth.clamp(localAge/Math.max(1,boss.stepWindup()),0,1):0;
+            boolean charged=charge>.4;
+            if(additive && !charged)return;
             double heading=Math.toRadians(-bodyYaw);
             for(int i=1;i<=16;i++) {
                 double t=i/16D,angle=t*Math.PI*2.2;
                 double radius=.27*(1-t*.45);
                 Vec3 point=grip.add(Math.cos(angle+heading)*radius*t,-t*1.45,Math.sin(angle+heading)*radius*t);
-                chainLink(v,m,previous,point,i,charge>.4);
+                chainLink(v,m,previous,point,i,additive);
                 previous=point;
             }
-            if(charge>.4) {
+            if(additive) {
                 YangJianVisuals.flare(v,m,grip,X_AXIS,new Vec3(0,1,0),.28*charge,charge*.85,YangJianVisuals.BLUE);
             }
         }
@@ -585,11 +597,12 @@ final class YangJianCombatEffects {
             Mth.lerp(partial,boss.zOld,boss.getZ()));
     }
 
-    private static void chainLink(VertexConsumer v,Matrix4f m,Vec3 from,Vec3 to,int index,boolean charged) {
-        beam(v,m,from,to,.052,index%2==0?0xFFB8A37A:0xFF586570);
-        if(charged) {
-            beam(v,m,from,to,.105,0x424E95FF);
-            beam(v,m,from,to,.026,0xF2E6FCFF);
+    private static void chainLink(VertexConsumer v,Matrix4f m,Vec3 from,Vec3 to,int index,boolean additive) {
+        if(additive) {
+            beam(v,m,from,to,.105,0x7238CCFF);
+            beam(v,m,from,to,.026,0xF5F4FFFF);
+        } else {
+            beam(v,m,from,to,.052,index%2==0?0xFFB8A37A:0xFF586570);
         }
     }
     private static void ring(VertexConsumer v,Matrix4f m,Vec3 center,double radius,double width,int color) {

@@ -22,12 +22,26 @@ public final class TriPointedBladeRenderer extends EntityRenderer<TriPointedBlad
         super(context);model=new YangJianModel(context.getResourceManager());shadowRadius=.2F;
     }
     @Override public void render(TriPointedBlade blade,float yaw,float partial,PoseStack pose,MultiBufferSource buffers,int light) {
-        VertexConsumer v = CombatEffectRenderLayer.buffer(buffers);
-        Matrix4f m = pose.last().pose();
-        trail.render(blade, partial, 6.2, .24, YangJianVisuals.GOLD, v, m);
         Vec3 motion=blade.getDeltaMovement();
         if(motion.lengthSqr()<1E-7)motion=blade.getLookAngle();
         Vec3 dir = motion.normalize();
+        if (ShaderPackSupport.pass() != ShaderPackSupport.Pass.SHADOW) {
+            renderEffects(blade, partial, pose, buffers, dir);
+        }
+        pose.pushPose();
+        pose.mulPose(new Quaternionf().rotationTo(new Vector3f(0,-1,0),
+            new Vector3f((float)dir.x,(float)dir.y,(float)dir.z)));
+        float scale=YangJianRenderer.MODEL_SCALE;
+        pose.scale(scale,scale,scale);
+        model.renderWeapon(pose,buffers.getBuffer(RenderType.entityCutoutNoCull(YangJianRenderer.TEXTURE)),light,OverlayTexture.NO_OVERLAY);
+        pose.popPose();
+        super.render(blade,yaw,partial,pose,buffers,light);
+    }
+
+    private void renderEffects(TriPointedBlade blade, float partial, PoseStack pose, MultiBufferSource buffers, Vec3 dir) {
+        VertexConsumer v = CombatEffectRenderLayer.buffer(buffers);
+        Matrix4f m = pose.last().pose();
+        trail.render(blade, partial, 6.2, .24, YangJianVisuals.GOLD, v, m);
         if(dir.lengthSqr()>1E-6) {
             // Piercing golden aerodynamic lance cone + spiral slipstream around the flying spear
             YangJianVisuals.sonicCone(v, m, dir.scale(1.15), dir, 2.35, .52, YangJianVisuals.GOLD, .78);
@@ -43,14 +57,6 @@ public final class TriPointedBladeRenderer extends EntityRenderer<TriPointedBlad
                 prev=pt;
             }
         }
-        pose.pushPose();
-        pose.mulPose(new Quaternionf().rotationTo(new Vector3f(0,-1,0),
-            new Vector3f((float)dir.x,(float)dir.y,(float)dir.z)));
-        float scale=YangJianRenderer.MODEL_SCALE;
-        pose.scale(scale,scale,scale);
-        model.renderWeapon(pose,buffers.getBuffer(RenderType.entityCutoutNoCull(YangJianRenderer.TEXTURE)),light,OverlayTexture.NO_OVERLAY);
-        pose.popPose();
-        super.render(blade,yaw,partial,pose,buffers,light);
     }
     @Override public ResourceLocation getTextureLocation(TriPointedBlade blade) { return YangJianRenderer.TEXTURE; }
 }

@@ -18,6 +18,7 @@ final class DivineDragonVfx {
     static final YangJianVisuals.Palette CRIMSON = new YangJianVisuals.Palette(0xB80E28, 0xFF3A52, 0xFFE8A0);
     static final YangJianVisuals.Palette STORM_WHITE = new YangJianVisuals.Palette(0x74C8FF, 0xD8F2FF, 0xFFFFFF);
     static final YangJianVisuals.Palette MEGA_GOLD = new YangJianVisuals.Palette(0xB8E8FF, 0xFFF4C8, 0xFFFFFF);
+    private static final double[] INTRO_VEIL_RADII = {22.0, 33.0, 46.0, 61.0, 78.0};
 
     private DivineDragonVfx() {}
 
@@ -372,15 +373,23 @@ final class DivineDragonVfx {
      *   4) Colossal multi-layered Mega-Lightning Pillar splitting the center Sakura Tree -> blinding starburst & shockwave dome
      *   5) Expanding celadon-jade wind rings as the revealed Divine Dragon roars skyward and clears the mist!
      */
-    static void introStormAndMegaBolt(VertexConsumer v, Matrix4f mat, Vec3 floorCenter, float introAge,
-                                      float mist, float skyFlash, int seed) {
-        Vec3 treeCrown = floorCenter.add(0.0, 21.0, 0.0);
+    public static void introStormAndMegaBolt(VertexConsumer v, Matrix4f mat, Vec3 floorCenter, float introAge,
+                                             float mist, float skyFlash, int seed) {
+        introStormMist(v, mat, floorCenter, introAge, mist, skyFlash, seed);
+        introStormBolts(v, mat, floorCenter, introAge, mist, skyFlash, seed);
+    }
 
-        // 1. Storm cloud canopy & swirling mist curtains enveloping the Sakura Tree (云雾缭绕)
+    public static void introStormMist(VertexConsumer translucent, Matrix4f mat, Vec3 floorCenter, float introAge,
+                                      float mist, float skyFlash, int seed) {
         if (mist > 0.015F) {
-            renderIntroThunderheads(v, mat, floorCenter, introAge, mist, skyFlash);
-            renderIntroMistCurtains(v, mat, floorCenter, introAge, mist, skyFlash);
+            renderIntroThunderheads(translucent, mat, floorCenter, introAge, mist, skyFlash);
+            renderIntroMistCurtains(translucent, mat, floorCenter, introAge, mist, skyFlash, seed);
         }
+    }
+
+    public static void introStormBolts(VertexConsumer v, Matrix4f mat, Vec3 floorCenter, float introAge,
+                                       float mist, float skyFlash, int seed) {
+        Vec3 treeCrown = floorCenter.add(0.0, 21.0, 0.0);
 
         // 2. Continuous crashing sky lightning bolts across Act 1 (不断有闪电劈下)
         int[] boltTicks = net.xuwu.myriadcalamity.entity.DivineDragonMath.INTRO_AMBIENT_BOLT_TICKS;
@@ -485,9 +494,13 @@ final class DivineDragonVfx {
 
     private static void renderIntroThunderheads(VertexConsumer v, Matrix4f mat, Vec3 floorCenter,
                                                 float introAge, float mist, float skyFlash) {
-        int cells = 12;
-        double cellSize = 24.0;
+        boolean shader = ShaderPackSupport.active();
+        int cells = 18;
+        double cellSize = 16.5;
         double drift = introAge * 0.22;
+        int baseRgb = shader ? 0x0E1520 : 0x161E2C;
+        int litRgb = shader ? 0x324660 : 0x7898B8;
+        float peakAlpha = (shader ? 0.40F : 0.66F) * mist;
         int stride = cells + 1;
         Vec3[] pts = new Vec3[stride * stride];
         int[] cols = new int[pts.length];
@@ -496,59 +509,101 @@ final class DivineDragonVfx {
                 double px = (x - cells * 0.5) * cellSize;
                 double pz = (z - cells * 0.5) * cellSize;
                 double dist = Math.hypot(px, pz);
-                double edgeFade = Mth.clamp((142.0 - dist) / 42.0, 0.0, 1.0);
+                double t = smoothstep(1.0, 0.20, dist / 146.0);
+                double edgeFade = t * t;
                 double wave = Math.sin((px + drift) * 0.045) * Math.cos((pz + drift * 0.6) * 0.045);
                 double y = 76.0 + wave * 6.5;
-                int baseRgb = 0x1E2638;
-                int litRgb = 0xC8E4FF;
                 double lit = Mth.clamp(skyFlash * (0.45 + 0.55 * Math.max(0.0, 1.0 - dist / 115.0)), 0.0, 1.0);
-                int r = (int) Mth.lerp(lit, (baseRgb >> 16) & 255, (litRgb >> 16) & 255);
-                int g = (int) Mth.lerp(lit, (baseRgb >> 8) & 255, (litRgb >> 8) & 255);
-                int b = (int) Mth.lerp(lit, baseRgb & 255, litRgb & 255);
-                int rgb = (r << 16) | (g << 8) | b;
-                double alpha = mist * edgeFade * (0.52 + 0.22 * (wave * 0.5 + 0.5) + skyFlash * 0.16);
                 pts[z * stride + x] = floorCenter.add(px, y, pz);
-                cols[z * stride + x] = YangJianVisuals.tint(rgb, Math.min(0.88, alpha));
+                cols[z * stride + x] = YangJianVisuals.tint(lerpRgb(lit, baseRgb, litRgb),
+                    peakAlpha * edgeFade * (0.8 + wave * 0.2));
             }
         }
-        for (int z = 0; z < cells; z++) {
-            for (int x = 0; x < cells; x++) {
-                int a = z * stride + x, b = a + 1, c = b + stride, d = a + stride;
-                if (((cols[a] | cols[b] | cols[c] | cols[d]) >>> 24) == 0) continue;
-                YangJianVisuals.quad(v, mat, pts[a], pts[b], pts[c], pts[d], cols[a], cols[b], cols[c], cols[d]);
+        renderMistGrid(v, mat, pts, cols, stride);
+    }
+
+    private static void renderIntroMistCurtains(VertexConsumer v, Matrix4f mat, Vec3 floorCenter,
+                                                float introAge, float mist, float skyFlash, int seed) {
+        boolean shader = ShaderPackSupport.active();
+        int rgb = lerpRgb(Mth.clamp(skyFlash, 0F, 1F), shader ? 0x283546 : 0x6C8299,
+            shader ? 0x425670 : 0xA0B8CE);
+        double drift = introAge * 0.018 + (seed & 255) * (Math.PI * 2.0 / 256);
+        int segments = 44;
+        int strips = 6;
+        int stride = segments + 1;
+        Vec3[] points = new Vec3[(strips + 1) * stride];
+        int[] colors = new int[points.length];
+        for (int layer = 0; layer < INTRO_VEIL_RADII.length; layer++) {
+            double peakAlpha = (shader ? 0.045F + 0.010F * layer : 0.115F + 0.018F * layer) * mist;
+            double rot = drift * (layer % 2 == 0 ? 1.0 : -0.8) + layer * 1.1;
+            for (int row = 0; row <= strips; row++) {
+                double height = row / (double) strips;
+                double fade = sineFade(height) * smoothstep(0.0, 0.28, height) * smoothstep(1.0, 0.70, height);
+                double y = Mth.lerp(height, -2.5, 40.0 + layer * 4.5);
+                double phase = rot + height * 1.8;
+                for (int i = 0; i <= segments; i++) {
+                    double a = (i % segments) * (Math.PI * 2.0 / segments);
+                    double r = INTRO_VEIL_RADII[layer]
+                        * (1.0 + 0.08 * Math.sin(2.0 * a + phase) + 0.05 * Math.cos(5.0 * a - phase * 1.4));
+                    int index = row * stride + i;
+                    points[index] = floorCenter.add(Math.cos(a) * r, y, Math.sin(a) * r);
+                    colors[index] = YangJianVisuals.tint(rgb, peakAlpha * fade * mistWisp(a, rot, layer));
+                }
+            }
+            renderMistGrid(v, mat, points, colors, stride);
+        }
+
+        for (int deck = 0; deck < 2; deck++) {
+            double y = deck == 0 ? 2.0 : 7.5;
+            double peakAlpha = (shader ? 0.05F : 0.13F) * mist;
+            double rot = drift * (deck == 0 ? -0.75 : 0.9) + deck * 1.4;
+            for (int row = 0; row <= strips; row++) {
+                double progress = row / (double) strips;
+                double r = Mth.lerp(progress, 12.0, 86.0);
+                double fade = sineFade(progress);
+                for (int i = 0; i <= segments; i++) {
+                    double a = (i % segments) * (Math.PI * 2.0 / segments);
+                    int index = row * stride + i;
+                    points[index] = floorCenter.add(Math.cos(a) * r, y, Math.sin(a) * r);
+                    colors[index] = YangJianVisuals.tint(rgb, peakAlpha * fade * mistWisp(a, rot, deck));
+                }
+            }
+            renderMistGrid(v, mat, points, colors, stride);
+        }
+    }
+
+    private static void renderMistGrid(VertexConsumer v, Matrix4f mat, Vec3[] points, int[] colors, int stride) {
+        for (int row = 0; row < points.length - stride; row += stride) {
+            for (int a = row; a < row + stride - 1; a++) {
+                int b = a + 1, c = b + stride, d = a + stride;
+                if (((colors[a] | colors[b] | colors[c] | colors[d]) >>> 24) == 0) continue;
+                YangJianVisuals.quad(v, mat, points[a], points[b], points[c], points[d], colors[a], colors[b], colors[c], colors[d]);
             }
         }
     }
 
-    private static void renderIntroMistCurtains(VertexConsumer v, Matrix4f mat, Vec3 floorCenter,
-                                                float introAge, float mist, float skyFlash) {
-        double expand = (1.0 - mist) * 32.0;
-        double[] radii = {24.0 + expand * 0.7, 42.0 + expand, 64.0 + expand * 1.15};
-        double[] speeds = {0.014, -0.011, 0.008};
-        double[] heights = {34.0, 28.0, 22.0};
-        int segs = 32;
-        int mistRgb = skyFlash > 0.25F ? 0xD8EAFF : 0x9FB6CC;
-        for (int ring = 0; ring < radii.length; ring++) {
-            double rad = radii[ring];
-            double h = heights[ring];
-            double spin = introAge * speeds[ring];
-            int midCol = YangJianVisuals.tint(mistRgb, mist * (0.28 - ring * 0.04 + skyFlash * 0.14));
-            int zeroCol = YangJianVisuals.tint(mistRgb, 0.0);
-            for (int i = 0; i < segs; i++) {
-                double a0 = spin + i * (Math.PI * 2.0 / segs);
-                double a1 = spin + (i + 1) * (Math.PI * 2.0 / segs);
-                double bob0 = Math.sin(a0 * 3.0 + introAge * 0.06 + ring) * 3.2;
-                double bob1 = Math.sin(a1 * 3.0 + introAge * 0.06 + ring) * 3.2;
-                Vec3 b0 = floorCenter.add(Math.cos(a0) * rad, -1.0, Math.sin(a0) * rad);
-                Vec3 b1 = floorCenter.add(Math.cos(a1) * rad, -1.0, Math.sin(a1) * rad);
-                Vec3 m0 = floorCenter.add(Math.cos(a0) * rad, h * 0.42 + bob0, Math.sin(a0) * rad);
-                Vec3 m1 = floorCenter.add(Math.cos(a1) * rad, h * 0.42 + bob1, Math.sin(a1) * rad);
-                Vec3 t0 = floorCenter.add(Math.cos(a0) * (rad + 4.0), h + bob0, Math.sin(a0) * (rad + 4.0));
-                Vec3 t1 = floorCenter.add(Math.cos(a1) * (rad + 4.0), h + bob1, Math.sin(a1) * (rad + 4.0));
-                YangJianVisuals.quad(v, mat, b0, b1, m1, m0, zeroCol, zeroCol, midCol, midCol);
-                YangJianVisuals.quad(v, mat, m0, m1, t1, t0, midCol, midCol, zeroCol, zeroCol);
-            }
-        }
+    private static double mistWisp(double angle, double rot, int layer) {
+        double wisp = 0.28 + 0.42 * Math.sin(2.0 * angle + rot)
+            + 0.30 * Math.cos(3.0 * angle - rot * 1.35 + layer * 1.8);
+        return Math.pow(Mth.clamp(wisp, 0.04, 1.0), 1.35);
+    }
+
+    private static double sineFade(double progress) {
+        if (progress <= 0.0 || progress >= 1.0) return 0.0;
+        double sine = Math.sin(Math.PI * progress);
+        return sine * sine;
+    }
+
+    private static double smoothstep(double start, double end, double value) {
+        double t = Mth.clamp((value - start) / (end - start), 0.0, 1.0);
+        return t * t * (3.0 - 2.0 * t);
+    }
+
+    private static int lerpRgb(double mix, int start, int end) {
+        int r = (int) Mth.lerp(mix, (start >> 16) & 255, (end >> 16) & 255);
+        int g = (int) Mth.lerp(mix, (start >> 8) & 255, (end >> 8) & 255);
+        int b = (int) Mth.lerp(mix, start & 255, end & 255);
+        return (r << 16) | (g << 8) | b;
     }
 
     private static void verticalPlasmaCylinder(VertexConsumer v, Matrix4f mat, Vec3 bottom, Vec3 top,

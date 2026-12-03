@@ -25,6 +25,7 @@ public final class SakuraFeatherBladeRenderer extends EntityRenderer<SakuraFeath
 
     @Override
     public void render(SakuraFeatherBlade sword, float yaw, float partial, PoseStack pose, MultiBufferSource buffers, int light) {
+        if (ShaderPackSupport.pass() == ShaderPackSupport.Pass.SHADOW) return;
         VertexConsumer v = CombatEffectRenderLayer.buffer(buffers);
         Matrix4f mat = pose.last().pose();
 
