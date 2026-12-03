@@ -1,0 +1,38 @@
+{
+  "baseline": "E:\\\u5927\u5b66\\javacode\\mc\\myriad_calamity\\modeling\\yang_jian_v4.bbmodel",
+  "candidate": "E:\\\u5927\u5b66\\javacode\\mc\\myriad_calamity\\modeling\\yang_jian_v5.bbmodel",
+  "before": {
+    "elements": 1101,
+    "cubes": 831,
+    "meshes": 270,
+    "rendered_faces": 12811,
+    "cube_faces": 4986,
+    "mesh_faces": 7825,
+    "mesh_quads": 4787,
+    "mesh_tris": 3038
+  },
+  "after": {
+    "elements": 1070,
+    "cubes": 824,
+    "meshes": 246,
+    "rendered_faces": 8741,
+    "cube_faces": 4328,
+    "mesh_faces": 4413,
+    "mesh_quads": 3536,
+    "mesh_tris": 877
+  },
+  "reduction_percent": {
+    "faces": 31.77,
+    "meshes": 8.89
+  },
+  "operations": {
+    "same_bone_culled_cube_faces": 795,
+    "same_bone_culled_mesh_faces": 1615,
+    "removed_zero_face_elements": 31,
+    "ferrules_converted_to_cubes": 23,
+    "ferrule_faces_saved": 458,
+    "chamfer_sliver_faces_collapsed": 665,
+    "exact_coplanar_tri_to_quad": 500,
+    "pleat_strip_merges": 37
+  }
+}

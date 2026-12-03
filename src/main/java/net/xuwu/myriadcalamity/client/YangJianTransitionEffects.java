@@ -14,6 +14,8 @@ import org.joml.Matrix4f;
 final class YangJianTransitionEffects {
     private static final Vec3 X_AXIS = new Vec3(1, 0, 0);
     private static final Vec3 Z_AXIS = new Vec3(0, 0, 1);
+    private static final int WAVE_SEGMENTS = 64;
+    private static final double WAVE_CREST_HEIGHT = .35;
 
     static void weapon(YangJian boss,YangJianModel model,float partial,VertexConsumer v,Matrix4f m) {
         float age=boss.actionAge(partial);
@@ -100,21 +102,24 @@ final class YangJianTransitionEffects {
 
     /** Called from the world render stage, including when the airborne boss is outside the camera. */
     static void ground(YangJian boss,float partial,PoseStack pose,MultiBufferSource buffers,Vec3 camera) {
+        if(ShaderPackSupport.pass()==ShaderPackSupport.Pass.SHADOW)return;
         float age=boss.actionAge(partial);
         if(age<0 || age>=YangJianTransition.DURATION)return;
         Vec3 center=boss.transitionCenter();
         double radius=boss.transitionRadius();
         if(!Double.isFinite(center.x+center.y+center.z+radius) || radius<=0 || radius>40)return;
         pose.pushPose();pose.translate(center.x-camera.x,center.y-camera.y,center.z-camera.z);
-        VertexConsumer v=CombatEffectRenderLayer.buffer(buffers);
+        VertexConsumer v=CombatEffectRenderLayer.translucentBuffer(buffers);
+        VertexConsumer va=CombatEffectRenderLayer.additiveBuffer(buffers);
         Matrix4f m=pose.last().pose();
         boolean showRange=MyriadConfig.showYangJianAttackIndicators();
+        float impactAge=age-YangJianTransition.IMPACT;
 
-        // Subtle golden takeoff ring under the boss at center while ascending
-        if(age<YangJianTransition.ASCEND_END) {
-            float t=age/YangJianTransition.ASCEND_END;
-            double f=(1-t)*.85;
-            YangJianVisuals.impactShockRing(v,m,Vec3.ZERO,1.2+t*5.5,.28*(1-t),.35,YangJianVisuals.GOLD,f);
+        if (age < YangJianTransition.ASCEND_END) {
+            float t = age / YangJianTransition.ASCEND_END;
+            YangJianVisuals.impactShockRing(va, m, Vec3.ZERO, 1.2 + t * 5.5, .28 * (1 - t), .35,
+                YangJianVisuals.GOLD, (1 - t) * .85);
+            ring(va, m, .72 + t * 3.8, .045, .07, alpha(95 * (1 - t), 0xFFE58C));
         }
 
         if(showRange && age>=YangJianTransition.SUMMON_START && age<YangJianTransition.IMPACT) {
@@ -126,22 +131,26 @@ final class YangJianTransitionEffects {
             ring(v,m,radius*(1-progress),.095,.071,alpha(135+progress*95,0xFFF6C7));
         }
 
-        // Arena-wide golden thunder impact detonation (72..84)
-        float impactAge=age-YangJianTransition.IMPACT;
-        if(impactAge>=0 && impactAge<12) {
-            YangJianLightningEffects.strike(v,m,Vec3.ZERO,16,3.8,.36,impactAge,0,boss.getId(),
+        if (impactAge >= 0 && impactAge < 14) {
+            YangJianLightningEffects.strike(va,m,Vec3.ZERO,16,3.8,.36,impactAge,0,boss.getId(),
                 YangJianVisuals.GOLD,1);
-            double burstFade=Math.pow(1-impactAge/12.0,1.25);
+            double burstFade=Math.pow(1-impactAge/14.0,1.25);
             // Secondary thunder bolts flanking the colossal axe head
             for(int i=0;i<4;i++) {
                 double a=i*Math.PI/2+.4;
                 Vec3 pt=new Vec3(Math.cos(a)*2.6,0,Math.sin(a)*2.6);
-                YangJianLightningEffects.strike(v,m,pt,13,1.9,.18,impactAge,0,boss.getId()+i*53,
+                YangJianLightningEffects.strike(va,m,pt,13,1.9,.18,impactAge,0,boss.getId()+i*53,
                     YangJianVisuals.GOLD,burstFade*.78);
             }
-            // Expanding golden blast ripple at center
-            YangJianVisuals.impactShockRing(v,m,Vec3.ZERO,1.0+impactAge*.92,.45*burstFade,.55,
-                YangJianVisuals.GOLD,burstFade);
+            YangJianVisuals.flare(va, m, new Vec3(0, .12, 0), X_AXIS, Z_AXIS,
+                1.8 + impactAge * .52, burstFade * .95, YangJianVisuals.GOLD);
+            YangJianVisuals.impactShockRing(va, m, Vec3.ZERO, 1.0 + impactAge * 1.08, .48 * burstFade, .60,
+                YangJianVisuals.GOLD, burstFade);
+            if (impactAge < 9) {
+                double innerFade = 1 - impactAge / 9.0;
+                YangJianVisuals.impactShockRing(va, m, Vec3.ZERO, .55 + impactAge * .72, .30 * innerFade, .34,
+                    YangJianVisuals.GOLD, innerFade * .85);
+            }
             if(showRange && impactAge<10) {
                 double fade=1-impactAge/10;
                 disk(v,m,radius,.07,alpha(105*fade,0xFFF3B5));
@@ -149,43 +158,58 @@ final class YangJianTransitionEffects {
             }
         }
 
-        // Dual jumpable molten-gold seismic shockwaves (exact .35 visual crest height)
-        double wave=YangJianTransition.waveRadius(age);
-        if(wave>=0) {
-            double inner=Math.max(0,wave-YangJianTransition.WAVE_HALF_WIDTH);
-            double outer=Math.min(radius,wave+YangJianTransition.WAVE_HALF_WIDTH);
-            if(outer>inner) {
-                ring(v,m,(inner+outer)/2,(outer-inner)/2,.085,alpha(128,0xF4C153));
-                ring(v,m,wave,.11,.35,alpha(250,0xFFFBE2));
-                ring(v,m,inner,.05,.12,alpha(155,0xFFD974));
-                ring(v,m,outer,.05,.09,alpha(130,0xFFB940));
-                waveWall(v,m,inner,outer);
-                for(int i=0;i<48;i++) {
-                    double a=i*Math.PI/24,b=(i+1)*Math.PI/24;
-                    Vec3 start=new Vec3(Math.cos(a)*wave,.28,Math.sin(a)*wave);
-                    Vec3 end=new Vec3(Math.cos(b)*wave,.28,Math.sin(b)*wave);
-                    lightning(v,m,start,end,age+i*7,.065,alpha(235,0xFFF9D2));
-                }
-            }
+        // Both pulses share the server's radius and the same clipped ground band.
+        double wave = YangJianTransition.waveRadius(age);
+        double inner = Math.max(0, wave - YangJianTransition.WAVE_HALF_WIDTH);
+        double outer = Math.min(radius, wave + YangJianTransition.WAVE_HALF_WIDTH);
+        if (wave >= 0 && outer > inner) {
+            double crest = (inner + outer) / 2;
+            double waveAge = age - (age < YangJianTransition.WAVE_START
+                ? YangJianTransition.EARLY_WAVE_START : YangJianTransition.WAVE_START);
+            ring(v, m, crest, (outer - inner) / 2, .082, alpha(118, 0xE8A832));
+            waveWall(v, va, m, inner, outer);
+            ring(va, m, wave, .11, WAVE_CREST_HEIGHT, alpha(245, 0xFFFBE2));
+            ring(va, m, inner, .055, .11, alpha(145, 0xFFD974));
+            ring(va, m, outer, .055, .09, alpha(135, 0xFFB940));
+            waveSparks(va, m, crest, waveAge, boss.getId());
         }
         pose.popPose();
     }
 
-    private static void waveWall(VertexConsumer v,Matrix4f m,double inner,double outer) {
-        // Dual-sloped wave crest: front ramp + rear tail, peaking at .35 (matching .45 jumpable ground band).
-        double crest=(inner+outer)/2;
-        for(int i=0;i<128;i++) {
-            double a=i*Math.PI/64,b=(i+1)*Math.PI/64;
-            double ca=Math.cos(a),sa=Math.sin(a),cb=Math.cos(b),sb=Math.sin(b);
-            Vec3 outA=new Vec3(ca*outer,.065,sa*outer), outB=new Vec3(cb*outer,.065,sb*outer);
-            Vec3 highA=new Vec3(ca*crest,.35,sa*crest), highB=new Vec3(cb*crest,.35,sb*crest);
-            Vec3 inA=new Vec3(ca*inner,.065,sa*inner), inB=new Vec3(cb*inner,.065,sb*inner);
-            // Front rising molten crest
-            point(v,m,outA,0x66F7B844);point(v,m,highA,0xE8FFF6C8);
-            point(v,m,highB,0xE8FFF6C8);point(v,m,outB,0x66F7B844);
-            // Trailing sloped energy tail
-            point(v,m,highA,0xC8FFE28A);point(v,m,inA,0x22E89B2A);
-            point(v,m,inB,0x22E89B2A);point(v,m,highB,0xC8FFE28A);
+    private static void waveWall(VertexConsumer v, VertexConsumer va, Matrix4f m, double inner, double outer) {
+        double crest = (inner + outer) / 2;
+        int highlight = 0xB0FFFBE2;
+        int highlightEdge = 0x00F7B844;
+        for (int i = 0; i < WAVE_SEGMENTS; i++) {
+            double a = i * Math.TAU / WAVE_SEGMENTS;
+            double b = (i + 1) * Math.TAU / WAVE_SEGMENTS;
+            Vec3 frontA = polar(a, outer, .065), frontB = polar(b, outer, .065);
+            Vec3 crestA = polar(a, crest, WAVE_CREST_HEIGHT), crestB = polar(b, crest, WAVE_CREST_HEIGHT);
+            Vec3 tailA = polar(a, inner, .065), tailB = polar(b, inner, .065);
+            YangJianVisuals.quad(v, m, frontA, frontB, crestB, crestA,
+                0x66F7B844, 0x66F7B844, 0xE8FFF6C8, 0xE8FFF6C8);
+            YangJianVisuals.quad(v, m, crestA, crestB, tailB, tailA,
+                0xC8FFE28A, 0xC8FFE28A, 0x22E89B2A, 0x22E89B2A);
+            YangJianVisuals.quad(va, m, crestA.lerp(frontA, .18), crestB.lerp(frontB, .18), crestB, crestA,
+                highlightEdge, highlightEdge, highlight, highlight);
+            YangJianVisuals.quad(va, m, crestA, crestB, crestB.lerp(tailB, .18), crestA.lerp(tailA, .18),
+                highlight, highlight, highlightEdge, highlightEdge);
+        }
+    }
+
+    private static Vec3 polar(double angle,double radius,double y) {
+        return new Vec3(Math.cos(angle)*radius,y,Math.sin(angle)*radius);
+    }
+
+    private static void waveSparks(VertexConsumer v, Matrix4f m, double crest, double age, int seed) {
+        int segments = 28;
+        double span = Math.min(.20, .85 / crest);
+        for (int i = 0; i < segments; i++) {
+            double a = i * Math.TAU / segments + age * .10;
+            double pulse = .5 + .5 * Math.sin(i * 4.37 + age * .82);
+            Vec3 start = polar(a, crest, .28), end = polar(a + span, crest, WAVE_CREST_HEIGHT);
+            YangJianVisuals.bolt(v, m, start, end, .022, .046, age + i * 7, seed + i * 31,
+                YangJianVisuals.GOLD, .4 + .5 * pulse, false);
         }
     }
     private static void disk(VertexConsumer v,Matrix4f m,double radius,double y,int color) {

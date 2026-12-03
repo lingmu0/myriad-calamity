@@ -6,6 +6,8 @@ import java.util.List;
 import java.util.UUID;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
+import net.minecraft.client.renderer.entity.NoopRenderer;
+import net.minecraft.client.renderer.entity.ThrownItemRenderer;
 import net.minecraft.client.resources.sounds.AbstractTickableSoundInstance;
 import net.minecraft.client.resources.sounds.SoundInstance;
 import net.minecraft.sounds.SoundEvent;
@@ -15,12 +17,26 @@ import net.minecraft.world.entity.Entity;
 import net.neoforged.api.distmarker.Dist;
 import net.neoforged.neoforge.client.event.EntityRenderersEvent;
 import net.neoforged.neoforge.client.event.ClientTickEvent;
+import net.neoforged.neoforge.client.event.InputEvent;
+import net.neoforged.neoforge.client.event.RenderLevelStageEvent;
+import net.neoforged.neoforge.event.entity.player.PlayerInteractEvent;
+import net.neoforged.neoforge.network.PacketDistributor;
+import net.neoforged.bus.api.EventPriority;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.common.EventBusSubscriber;
+import net.neoforged.fml.event.lifecycle.FMLClientSetupEvent;
 import net.xuwu.myriadcalamity.MyriadCalamity;
 import net.xuwu.myriadcalamity.entity.CogworkDancer;
 import net.xuwu.myriadcalamity.entity.DivineDragon;
 import net.xuwu.myriadcalamity.entity.YangJian;
+import net.xuwu.myriadcalamity.entity.Zomboss;
+import net.xuwu.myriadcalamity.item.DebugProjectileStickItem;
+import net.xuwu.myriadcalamity.network.DebugStickAdjustPayload;
+import net.xuwu.myriadcalamity.mutant.client.renderer.entity.BodyPartRenderer;
+import net.xuwu.myriadcalamity.mutant.client.renderer.entity.MutantArrowRenderer;
+import net.xuwu.myriadcalamity.mutant.client.renderer.entity.MutantSkeletonRenderer;
+import net.xuwu.myriadcalamity.mutant.client.renderer.entity.MutantZombieRenderer;
+import net.xuwu.myriadcalamity.world.PixelFx;
 
 @EventBusSubscriber(modid = MyriadCalamity.ID, value = Dist.CLIENT)
 public final class ClientEvents {
@@ -29,6 +45,7 @@ public final class ClientEvents {
     private static final int SOURCE_DANCER = 1;
     private static final int SOURCE_YANG_JIAN = 2;
     private static final int SOURCE_DIVINE_DRAGON = 3;
+    private static final int SOURCE_ZOMBOSS = 4;
 
     // Exact measured Vorbis stream lengths in 20-TPS ticks for seamless tail-to-head loop crossfading
     private static final int TICKS_DIVINE_DRAGON_P1 = 2691;
@@ -38,6 +55,7 @@ public final class ClientEvents {
     private static final int TICKS_DANCER_P3 = 1120;
     private static final int TICKS_DANCER_P4 = 760;
     private static final int TICKS_YANG_JIAN_MAIN = 8508;
+    private static final int TICKS_ZOMBOSS_BATTLE = 2490;
 
     private static CrossfadingMusicInstance battleMusic;
     private static final List<CrossfadingMusicInstance> fadingOutTracks = new ArrayList<>();
@@ -46,6 +64,12 @@ public final class ClientEvents {
     private static UUID musicEntity;
     private static int musicSource = SOURCE_NONE;
     private static int yangJianTrack = -1;
+    private static boolean debugStickAttackHeld;
+
+    @SubscribeEvent
+    public static void setupClient(FMLClientSetupEvent event) {
+        PixelFx.registerClient(PixelFxClient::spawnLocal);
+    }
 
     @SubscribeEvent public static void renderers(EntityRenderersEvent.RegisterRenderers event) {
         event.registerEntityRenderer(MyriadCalamity.DANCER.get(),CogworkDancerRenderer::new);
@@ -64,6 +88,56 @@ public final class ClientEvents {
         event.registerEntityRenderer(MyriadCalamity.SAKURA_RING_WAVE.get(),SakuraRingWaveRenderer::new);
         event.registerEntityRenderer(MyriadCalamity.SAKURA_TORNADO.get(),SakuraTornadoRenderer::new);
         event.registerEntityRenderer(MyriadCalamity.SAKURA_FEATHER_BLADE.get(),SakuraFeatherBladeRenderer::new);
+        event.registerEntityRenderer(MyriadCalamity.ZOMBOSS.get(), NoopRenderer::new);
+        event.registerEntityRenderer(MyriadCalamity.DEBUG_PROJECTILE.get(), DebugProjectileRenderer::new);
+        event.registerEntityRenderer(MyriadCalamity.ZOMBOSS_PART.get(), ZombossRenderer.PartRenderer::new);
+        event.registerEntityRenderer(MyriadCalamity.ZOMBOSS_RV.get(), ZombossRenderer.ProjectileRenderer::new);
+        event.registerEntityRenderer(MyriadCalamity.ZOMBOSS_ELEMENTAL_BALL.get(), ZombossRenderer.ProjectileRenderer::new);
+        event.registerEntityRenderer(MyriadCalamity.ZOMBOSS_TOMBSTONE.get(), ZombossRenderer.TombstoneRenderer::new);
+        event.registerEntityRenderer(MyriadCalamity.MUTANT_ZOMBIE.get(), MutantZombieRenderer::new);
+        event.registerEntityRenderer(MyriadCalamity.MUTANT_SKELETON.get(), MutantSkeletonRenderer::new);
+        event.registerEntityRenderer(MyriadCalamity.MUTANT_ARROW.get(), MutantArrowRenderer::new);
+        event.registerEntityRenderer(MyriadCalamity.MUTANT_SKELETON_PART.get(), BodyPartRenderer::new);
+        event.registerEntityRenderer(MyriadCalamity.STEVE.get(), SteveBossRenderer::new);
+        event.registerEntityRenderer(MyriadCalamity.STEVE_HOOK.get(), SteveFishingHookRenderer::new);
+        event.registerEntityRenderer(MyriadCalamity.STEVE_PEARL.get(), ThrownItemRenderer::new);
+    }
+
+    @SubscribeEvent
+    public static void debugStickLeftClickEmpty(PlayerInteractEvent.LeftClickEmpty event) {
+        if (event.getLevel().isClientSide && event.getEntity().isShiftKeyDown()
+                && event.getItemStack().getItem() instanceof DebugProjectileStickItem) {
+            PacketDistributor.sendToServer(DebugStickAdjustPayload.INSTANCE);
+        }
+    }
+
+    @SubscribeEvent
+    public static void debugStickAttack(InputEvent.InteractionKeyMappingTriggered event) {
+        var player = Minecraft.getInstance().player;
+        if (!event.isAttack() || player == null || !player.isShiftKeyDown()
+                || !(player.getMainHandItem().getItem() instanceof DebugProjectileStickItem)) return;
+        // Vanilla also attempts to mine every tick while attack is held.
+        if (debugStickAttackHeld) {
+            event.setCanceled(true);
+            event.setSwingHand(false);
+        }
+        debugStickAttackHeld = true;
+    }
+
+    @SubscribeEvent
+    public static void resetDebugStickAttack(ClientTickEvent.Post event) {
+        var minecraft = Minecraft.getInstance();
+        if (minecraft.player == null || !minecraft.options.keyAttack.isDown()) debugStickAttackHeld = false;
+    }
+
+    @SubscribeEvent
+    public static void tickPixelFx(ClientTickEvent.Post event) {
+        PixelFxClient.tick(Minecraft.getInstance());
+    }
+
+    @SubscribeEvent(priority = EventPriority.HIGHEST)
+    public static void renderPixelFx(RenderLevelStageEvent event) {
+        PixelFxClient.render(event);
     }
 
     @SubscribeEvent
@@ -79,6 +153,8 @@ public final class ClientEvents {
         double nearestDragonDistance = MUSIC_RANGE_SQUARED;
         YangJian nearestYangJian = null;
         double nearestYangJianDistance = MUSIC_RANGE_SQUARED;
+        Zomboss nearestZomboss = null;
+        double nearestZombossDistance = MUSIC_RANGE_SQUARED;
         CogworkDancer nearestDancer = null;
         double nearestDancerDistance = MUSIC_RANGE_SQUARED;
         for (Entity entity : minecraft.level.entitiesForRendering()) {
@@ -93,6 +169,12 @@ public final class ClientEvents {
                 if (distance < nearestYangJianDistance) {
                     nearestYangJian = yangJian;
                     nearestYangJianDistance = distance;
+                }
+            } else if (entity instanceof Zomboss zomboss && zomboss.isAlive() && !zomboss.isDying()) {
+                double distance = zomboss.distanceToSqr(minecraft.player);
+                if (distance < nearestZombossDistance) {
+                    nearestZomboss = zomboss;
+                    nearestZombossDistance = distance;
                 }
             } else if (entity instanceof CogworkDancer dancer && dancer.isAlive()) {
                 double distance = dancer.distanceToSqr(minecraft.player);
@@ -110,11 +192,34 @@ public final class ClientEvents {
             playYangJianMusic(minecraft, nearestYangJian);
             return;
         }
+        if (nearestZomboss != null) {
+            playZombossMusic(minecraft, nearestZomboss);
+            return;
+        }
         if (nearestDancer == null) {
             fadeOutBattleMusic(BattleMusicRules.PHASE_CROSSFADE_TICKS);
             return;
         }
         playDancerMusic(minecraft, nearestDancer);
+    }
+
+    private static void playZombossMusic(Minecraft minecraft, Zomboss boss) {
+        minecraft.getMusicManager().stopPlaying();
+        boolean sameBoss = musicSource == SOURCE_ZOMBOSS && musicEntity != null && musicEntity.equals(boss.getUUID());
+        boolean active = isTrackHealthy(minecraft);
+        SoundEvent track = MyriadCalamity.ZOMBOSS_MUSIC.get();
+
+        if (BattleMusicRules.restartZombossTrack(musicLevel == minecraft.level, sameBoss, active)) {
+            int fadeTicks = 20;
+            fadeOutCurrentOnly(fadeTicks);
+            musicLevel = minecraft.level;
+            musicEntity = boss.getUUID();
+            musicPhase = 1;
+            musicSource = SOURCE_ZOMBOSS;
+            startTrack(minecraft, track, TICKS_ZOMBOSS_BATTLE, fadeTicks);
+            return;
+        }
+        checkLoopCrossfade(minecraft, track, TICKS_ZOMBOSS_BATTLE);
     }
 
     private static void playDivineDragonMusic(Minecraft minecraft, DivineDragon boss) {

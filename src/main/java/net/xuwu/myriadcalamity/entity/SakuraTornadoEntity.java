@@ -17,12 +17,7 @@ import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 import net.xuwu.myriadcalamity.MyriadCalamity;
 
-/**
- * Towering 28-block wandering Cloud-Sea Tornado:
- *   - Violent core (r <= 3.5): wind-shear damage + knockback.
- *   - Benign outer updraft ring (3.5 < r <= 6.8): lifts challengers smoothly into the air with brief Slow Falling
- *     so they can soar over Shockwave Rings / Sweeps and snipe the Divine Dragon mid-air!
- */
+/** A wandering Cloud-Sea Tornado with a damaging core and an outer updraft that lifts challengers over sweeps. */
 public final class SakuraTornadoEntity extends Entity {
     private static final EntityDataAccessor<Integer> DATA_MAX_AGE = SynchedEntityData.defineId(SakuraTornadoEntity.class, EntityDataSerializers.INT);
     private static final EntityDataAccessor<Integer> DATA_AGE = SynchedEntityData.defineId(SakuraTornadoEntity.class, EntityDataSerializers.INT);
@@ -96,9 +91,10 @@ public final class SakuraTornadoEntity extends Entity {
         for (int i = 0; i < 4; i++) {
             double h = random.nextDouble() * DivineDragonMath.TORNADO_HEIGHT;
             double frac = h / DivineDragonMath.TORNADO_HEIGHT;
-            double r = 2.0 + frac * 3.8;
-            double a = (tickCount * 0.30) + i * 1.57 + frac * 5.0;
-            level().addParticle(i == 0 ? ParticleTypes.END_ROD : ParticleTypes.CLOUD,
+            double r = 3.6 + frac * 7.2;
+            double a = tickCount * 0.26 + i * Math.TAU / 4.0 + frac * 8.0;
+            boolean spark = i == 0 && tickCount % 3 == 0;
+            level().addParticle(spark ? ParticleTypes.END_ROD : ParticleTypes.CHERRY_LEAVES,
                 getX() + Math.cos(a) * r, getY() + h, getZ() + Math.sin(a) * r,
                 -Math.sin(a) * 0.24, 0.16, Math.cos(a) * 0.24);
         }
@@ -126,10 +122,10 @@ public final class SakuraTornadoEntity extends Entity {
                     target.hurtMarked = true;
                 }
             } else if (eff.inUpdraft()) {
-                // Benign outer updraft lifts the player smoothly up to +11.5 blocks (NO Slow Falling potion effect!)
+                // Ease off the lift once the target reaches the top of the updraft.
                 Vec3 vel = target.getDeltaMovement();
-                double maxAirY = getY() + 11.5;
-                double vy = target.getY() < maxAirY ? Math.max(vel.y, 0.56) : Math.max(vel.y, 0.10);
+                double maxAirY = getY() + 16.0;
+                double vy = target.getY() < maxAirY ? Math.max(vel.y, 0.60) : Math.max(vel.y, 0.10);
                 target.setDeltaMovement(vel.x, vy, vel.z);
                 target.fallDistance = 0.0F;
                 target.hurtMarked = true;
@@ -145,8 +141,8 @@ public final class SakuraTornadoEntity extends Entity {
 
     @Override
     public AABB getBoundingBoxForCulling() {
-        return new AABB(getX() - 9.0, getY() - 2.0, getZ() - 9.0,
-            getX() + 9.0, getY() + DivineDragonMath.TORNADO_HEIGHT + 4.0, getZ() + 9.0);
+        return new AABB(getX() - 16.0, getY() - 2.0, getZ() - 16.0,
+            getX() + 16.0, getY() + DivineDragonMath.TORNADO_HEIGHT + 6.0, getZ() + 16.0);
     }
 
     @Override

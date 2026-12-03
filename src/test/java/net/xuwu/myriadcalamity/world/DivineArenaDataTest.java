@@ -68,6 +68,14 @@ public final class DivineArenaDataTest {
         DivineArenaData empty = DivineArenaData.load(new CompoundTag(), null);
         check(!empty.built && empty.treeVersion == 0 && empty.owner == null && empty.boss == null && !empty.fighting,
             "Empty tag uses clean defaults");
+        int grace = DivineArenaData.BOSS_LOAD_GRACE_TICKS;
+        check(grace == 60, "The boss has three seconds to become available");
+        check(!DivineArenaData.isMissingBossInterrupted(false, false, 0), "A missing boss at the start gets time to load");
+        check(!DivineArenaData.isMissingBossInterrupted(false, false, grace - 1), "A missing boss can still load on the last grace tick");
+        check(DivineArenaData.isMissingBossInterrupted(false, false, grace), "A missing boss interrupts as soon as grace expires");
+        check(DivineArenaData.isMissingBossInterrupted(false, false, grace + 1), "A missing boss still interrupts after grace expires");
+        check(!DivineArenaData.isMissingBossInterrupted(true, false, grace), "A registered boss is handled by the normal encounter checks");
+        check(!DivineArenaData.isMissingBossInterrupted(false, true, grace), "A live cached boss keeps the encounter active after grace");
         System.out.println("DivineArenaDataTest: " + checks + " checks passed");
     }
 }

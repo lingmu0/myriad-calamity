@@ -75,6 +75,14 @@ public final class CloudArenaDataTest {
             "An empty or legacy tag has safe encounter defaults");
         check(empty.returns.isEmpty() && empty.rewarded.isEmpty() && empty.pendingRewards.isEmpty(),
             "An empty tag invents no return positions or rewards");
+        int grace = CloudArenaData.BOSS_LOAD_GRACE_TICKS;
+        check(grace == 60, "The boss has three seconds to become available");
+        check(!CloudArenaData.isMissingBossInterrupted(false, false, 0), "A missing boss at the start gets time to load");
+        check(!CloudArenaData.isMissingBossInterrupted(false, false, grace - 1), "A missing boss can still load on the last grace tick");
+        check(CloudArenaData.isMissingBossInterrupted(false, false, grace), "A missing boss interrupts as soon as grace expires");
+        check(CloudArenaData.isMissingBossInterrupted(false, false, grace + 1), "A missing boss still interrupts after grace expires");
+        check(!CloudArenaData.isMissingBossInterrupted(true, false, grace), "A registered boss is handled by the normal encounter checks");
+        check(!CloudArenaData.isMissingBossInterrupted(false, true, grace), "A live cached boss keeps the encounter active after grace");
         System.out.println("CloudArenaDataTest: " + checks + " checks passed");
     }
 }

@@ -23,31 +23,42 @@ public final class YangJianHazardRenderer extends EntityRenderer<YangJianHazard>
     public YangJianHazardRenderer(EntityRendererProvider.Context context) { super(context);weapons=new YangJianWeapons(context.getResourceManager());shadowRadius=0; }
     @Override public void render(YangJianHazard h,float yaw,float partial,PoseStack pose,MultiBufferSource buffers,int light) {
         if(!h.ready() || h.age(partial)<0 || (!h.persistent() && h.age(partial)>=h.windup()+h.duration()))return;
-        Vec3 from=h.visualStart(partial).subtract(h.position()),to=h.visualEnd(partial).subtract(h.position());
+        int kind = h.kind();
+        boolean shadow = ShaderPackSupport.pass() == ShaderPackSupport.Pass.SHADOW;
+        if (shadow && kind != 2) return;
+        Vec3 from=h.visualStart(partial).subtract(h.position());
+        float drop = kind == 2 ? Mth.clamp((h.age(partial)-(h.windup()-5))/5,0,1) : 0;
+        if (shadow) {
+            renderFallingSword(pose, buffers, from.add(0, (1 - drop) * 8, 0));
+            return;
+        }
         VertexConsumer v=CombatEffectRenderLayer.buffer(buffers);
         Matrix4f matrix=pose.last().pose();
         float charge=h.windup()==0?1:Mth.clamp(h.age(partial)/h.windup(),0,1);
-        if(h.kind()==1) {
+        if(kind==1) {
             // Every eye beam charges on the eye itself. No route is drawn
             // until release, including fixed shots and ordinary aerial sweeps.
-            if(!h.warning(partial))YangJianVisuals.eyeBeam(v,matrix,from,to,h.radius(),h.age(partial)-h.windup(),h.getId());
+            if(!h.warning(partial)) {
+                Vec3 to=h.visualEnd(partial).subtract(h.position());
+                VertexConsumer va=CombatEffectRenderLayer.additiveBuffer(buffers);
+                YangJianVisuals.eyeBeam(va,matrix,from,to,h.radius(),h.age(partial)-h.windup(),h.getId());
+            }
         } else {
             boolean warning=h.warning(partial);
             boolean showRange=MyriadConfig.showYangJianAttackIndicators();
             if(warning && showRange) {
-                if(h.kind()==3) {
+                if(kind==3) {
                     YangJianVisuals.warningRing(v,matrix,from,h.radius(),charge,YangJianVisuals.RED);
                 } else {
                     circle(v,pose,from,h.radius(),0xEDC7E8FF,(int)(30+charge*35));
                 }
             }
             float landed=h.age(partial)-h.windup();
-            if(!warning && h.kind()==2) {
+            if(!warning && kind==2) {
                 double size=showRange?h.radius():Math.min(.92,h.radius()*.46);
                 bladeScar(v,pose,from,size,landed,h.getId(),showRange);
             }
-            if(h.kind()==2) {
-                float drop=Mth.clamp((h.age(partial)-(h.windup()-5))/5,0,1);
+            if(kind==2) {
                 Vec3 tip=from.add(0,(1-drop)*8,0);
                 // Celestial sky-rift halo above the sword as it materializes & plunges
                 if(warning) {
@@ -61,20 +72,28 @@ public final class YangJianHazardRenderer extends EntityRenderer<YangJianHazard>
                     YangJianVisuals.wake(v,matrix,tip.add(0,length,0),tip,.015,.26,
                         YangJianVisuals.SILVER,0,Math.min(1,drop*3));
                 }
-                // The blade tip meets the same floor point as the server strike.
-                pose.pushPose();pose.translate(tip.x,tip.y+39.6/16*.68,tip.z);pose.scale(.68F,.68F,.68F);
-                weapons.renderSword(pose,buffers.getBuffer(RenderType.entityCutoutNoCull(YangJianRenderer.TEXTURE)),15728880,OverlayTexture.NO_OVERLAY,0xFFFFFFFF);
-                pose.popPose();
+                renderFallingSword(pose, buffers, tip);
             } else if(!warning) {
                 if(showRange) {
                     jaggedRim(v,pose,from,h.radius(),landed,h.getId(),0x9AE01A2E,0xCAFF97A9,.105,.040);
                 }
                 int interval=h.persistent()?15+(int)(YangJianVisuals.unit(h.getId())*7):0;
-                YangJianLightningEffects.strike(v,matrix,from,YangJianHazardMath.RED_THUNDER_HEIGHT,
+                VertexConsumer va=CombatEffectRenderLayer.additiveBuffer(buffers);
+                YangJianLightningEffects.strike(va,matrix,from,YangJianHazardMath.RED_THUNDER_HEIGHT,
                     Math.min(2.4,h.radius()*.68),.27,landed,interval,h.getId(),YangJianVisuals.RED,1);
             }
         }
         super.render(h,yaw,partial,pose,buffers,light);
+    }
+
+    private void renderFallingSword(PoseStack pose, MultiBufferSource buffers, Vec3 tip) {
+        // The blade tip meets the same floor point as the server strike.
+        pose.pushPose();
+        pose.translate(tip.x, tip.y + 39.6 / 16 * .68, tip.z);
+        pose.scale(.68F, .68F, .68F);
+        weapons.renderSword(pose, buffers.getBuffer(RenderType.entityCutoutNoCull(YangJianRenderer.TEXTURE)),
+            15728880, OverlayTexture.NO_OVERLAY, 0xFFFFFFFF);
+        pose.popPose();
     }
 
     /** Blade impact: radiant touchdown flash, expanding shock-ring, and glowing crossed sword cuts. */

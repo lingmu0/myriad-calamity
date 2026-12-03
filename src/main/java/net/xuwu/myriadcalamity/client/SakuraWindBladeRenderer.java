@@ -19,6 +19,7 @@ public final class SakuraWindBladeRenderer extends EntityRenderer<SakuraWindBlad
 
     @Override
     public void render(SakuraWindBlade blade, float yaw, float partial, PoseStack pose, MultiBufferSource buffers, int light) {
+        if (ShaderPackSupport.pass() == ShaderPackSupport.Pass.SHADOW) return;
         Vec3 vel = blade.getDeltaMovement();
         Vec3 dir = new Vec3(vel.x, 0, vel.z);
         if (dir.lengthSqr() < 1e-6) dir = new Vec3(0, 0, 1);

@@ -44,9 +44,9 @@ public final class DivineDragonMath {
     public static final int STAGGER_COOLDOWN_TICKS = 700;
 
     // Wandering Cloud-Sea Tornado geometry (core hazard + benign outer updraft ring)
-    public static final double TORNADO_CORE_RADIUS = 3.5;
-    public static final double TORNADO_UPDRAFT_RADIUS = 6.8;
-    public static final double TORNADO_HEIGHT = 28.0;
+    public static final double TORNADO_CORE_RADIUS = 5.0;
+    public static final double TORNADO_UPDRAFT_RADIUS = 10.2;
+    public static final double TORNADO_HEIGHT = 42.0;
 
     // Curved / Orbiting 3-Wave Sakura Feather Spirit-Sword counts (all 3 waves spawn at once!)
     public static final int FEATHER_WAVES = 3;
@@ -248,6 +248,10 @@ public final class DivineDragonMath {
     /** True while the Divine Dragon is still concealed in the pre-strike storm mist before the mega-bolt white flash. */
     public static boolean introConcealed(float introTick) {
         return introTick < INTRO_REVEAL_TICK;
+    }
+
+    public static float actionAgeTicks(long worldTick, long actionStartTick, float partialTick) {
+        return Math.max(0.0F, worldTick - actionStartTick + partialTick);
     }
 
     public static float staggerAnimationSeconds(float tick) {

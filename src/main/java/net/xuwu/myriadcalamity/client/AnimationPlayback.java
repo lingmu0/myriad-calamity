@@ -35,7 +35,8 @@ public final class AnimationPlayback {
             });
         }
         float progress=transitionDuration<=0?1:Math.clamp((clock-transitionStart)/transitionDuration,0,1);
-        float blend=progress*progress*(3-2*progress);
+        // Quintic easing keeps both the first and second derivatives zero at the blend endpoints.
+        float blend = progress * progress * progress * (10.0F + progress * (-15.0F + 6.0F * progress));
         Map<String,Pose> result=new HashMap<>(sampled.size());
         sampled.forEach((name,pose)->{
             float[] rotation=pose.rotation().clone(),offset=rotationOffsets.get(name);

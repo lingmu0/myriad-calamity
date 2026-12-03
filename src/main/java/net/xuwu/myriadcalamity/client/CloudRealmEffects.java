@@ -1,5 +1,6 @@
 package net.xuwu.myriadcalamity.client;
 
+import com.mojang.blaze3d.systems.RenderSystem;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.DimensionSpecialEffects;
 import net.minecraft.client.renderer.FogRenderer;
@@ -69,13 +70,38 @@ public final class CloudRealmEffects extends DimensionSpecialEffects {
 
     @SubscribeEvent
     public static void storm(RenderLevelStageEvent event) {
-        if (event.getStage() != RenderLevelStageEvent.Stage.AFTER_PARTICLES) return;
+        ShaderPackSupport.Pass pass = ShaderPackSupport.pass();
+        if (pass == ShaderPackSupport.Pass.SHADOW) return;
+        var stage = pass == ShaderPackSupport.Pass.ORIGINAL
+            ? RenderLevelStageEvent.Stage.AFTER_CUTOUT_BLOCKS
+            : RenderLevelStageEvent.Stage.AFTER_TRANSLUCENT_BLOCKS;
+        if (event.getStage() != stage) return;
         Minecraft minecraft = Minecraft.getInstance();
         if (!YangJianStorm.visible(minecraft.level) || event.getCamera().getFluidInCamera() != FogType.NONE) return;
+        // The late shader pass follows deferred sky shading and already has the camera view on the stack.
+        if (pass == ShaderPackSupport.Pass.COLOR) {
+            renderStorm(event, minecraft);
+            return;
+        }
+        // In 1.21.1, AFTER_CUTOUT_BLOCKS fires before LevelRenderer pushes the camera view onto ModelViewStack.
+        var modelView = RenderSystem.getModelViewStack();
+        modelView.pushMatrix();
+        modelView.mul(event.getModelViewMatrix());
+        RenderSystem.applyModelViewMatrix();
+        try {
+            renderStorm(event, minecraft);
+        } finally {
+            modelView.popMatrix();
+            RenderSystem.applyModelViewMatrix();
+        }
+    }
+
+    private static void renderStorm(RenderLevelStageEvent event, Minecraft minecraft) {
         var buffers = minecraft.renderBuffers().bufferSource();
         YangJianStorm.render(minecraft.level, event.getPartialTick().getGameTimeDeltaPartialTick(false),
             event.getCamera().getPosition(), minecraft.options.hideLightningFlash().get(),
-            CombatEffectRenderLayer.buffer(buffers), event.getPoseStack().last().pose());
-        CombatEffectRenderLayer.flush(buffers);
+            CombatEffectRenderLayer.translucentBuffer(buffers), CombatEffectRenderLayer.additiveBuffer(buffers),
+            event.getPoseStack().last().pose());
+        CombatEffectRenderLayer.flushWorld(buffers);
     }
 }

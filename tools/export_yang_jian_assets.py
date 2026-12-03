@@ -11,7 +11,7 @@ import json
 import math
 
 ROOT = Path(__file__).resolve().parents[1]
-SOURCE = ROOT / 'modeling/yang_jian_v4.bbmodel'
+SOURCE = ROOT / 'modeling/yang_jian_v5.bbmodel'
 ASSETS = ROOT / 'src/main/resources/assets/myriad_calamity'
 
 

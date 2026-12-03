@@ -22,6 +22,7 @@ public final class YangJianTelegraph {
     private static final double HEIGHT=.045,EDGE=.07;
 
     @SubscribeEvent public static void renderLevel(RenderLevelStageEvent event) {
+        if (ShaderPackSupport.pass() == ShaderPackSupport.Pass.SHADOW) return;
         if(event.getStage()!=RenderLevelStageEvent.Stage.AFTER_PARTICLES)return;
         Minecraft minecraft=Minecraft.getInstance();
         if(minecraft.level==null)return;

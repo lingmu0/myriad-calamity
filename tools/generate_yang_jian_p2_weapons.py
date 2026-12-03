@@ -96,15 +96,20 @@ def build():
         rod('sword',f'guard_wing_{s}',[s*3.6,5.4,0],[s*6.4,8,0],1.35,2.5,'silver')
         rod('sword',f'guard_lower_{s}',[s*2.7,5,0],[s*4.2,3.5,0],.8,1.9,'pale_gold')
         box('sword',f'guard_rivet_{s}',[s*3.7,5.2,-1.5],[.72,.72,.45],'pale_gold',[0,0,45])
-    for i in range(16):
+    # Continuous straight lower blade & bilateral edges (replaces 10 identical stacked slices)
+    box('sword','blade_straight',[0,15.1,0],[3.25,18.15,1.05],'iron')
+    box('sword','spine_full',[0,20.5,-.62],[.72,28.95,.38],'silver')
+    box('sword','back_spine_full',[0,20.5,.62],[.72,28.95,.38],'silver')
+    for s in (-1,1):
+        box('sword',f'edge_straight_{s}',[s*(3.25/2-.18),15.1,0],[.4,18.16,.95],'silver')
+        for i in range(6):
+            box('sword',f'fuller_{i}_{s}',[s*.8,7+i*1.8,-.60],[.21,1.32,.24],'gold')
+    for i in range(10,16):
         y=7+i*1.8
-        width=3.25 if i<10 else 3.25-(i-9)*.25
+        width=3.25-(i-9)*.25
         box('sword',f'blade_{i}',[0,y,0],[width,1.95,1.05],'iron')
-        box('sword',f'spine_{i}',[0,y,-.62],[.72,1.95,.38],'silver')
-        box('sword',f'back_spine_{i}',[0,y,.62],[.72,1.95,.38],'silver')
         for s in (-1,1):
             box('sword',f'edge_{i}_{s}',[s*(width/2-.18),y,0],[.4,1.96,.95],'silver')
-            if i<6:box('sword',f'fuller_{i}_{s}',[s*.8,y,-.60],[.21,1.32,.24],'gold')
     for i in range(10):
         width=1.7*(1-i/10)
         box('sword',f'tip_{i}',[0,35+i*.48,0],[width,.56,.8*(1-i/14)],'silver')

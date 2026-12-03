@@ -11,13 +11,17 @@ import net.minecraft.nbt.ListTag;
 import net.minecraft.nbt.Tag;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.world.level.saveddata.SavedData;
+import net.xuwu.myriadcalamity.entity.DivineDragon;
 
 /** Saved state for the Divine Dragon's dedicated Fountainhead Cloud Sea dimension. */
 public final class DivineArenaData extends SavedData {
+    static final int BOSS_LOAD_GRACE_TICKS = 60;
+
     boolean built;
     int treeVersion;
     UUID owner;
     UUID boss;
+    transient DivineDragon activeBoss;
     boolean fighting;
     long startsAt;
     long createdAt;
@@ -26,6 +30,10 @@ public final class DivineArenaData extends SavedData {
     final Set<UUID> pendingRewards = new HashSet<>();
 
     public record ReturnPoint(String dimension, double x, double y, double z, float yaw, float pitch) {}
+
+    static boolean isMissingBossInterrupted(boolean entityFound, boolean activeBossAlive, long elapsedTicks) {
+        return !entityFound && !activeBossAlive && elapsedTicks >= BOSS_LOAD_GRACE_TICKS;
+    }
 
     public static DivineArenaData get(MinecraftServer server) {
         return server.overworld().getDataStorage().computeIfAbsent(

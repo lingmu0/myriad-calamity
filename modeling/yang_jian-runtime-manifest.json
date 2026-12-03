@@ -1,10 +1,10 @@
 {
-  "source": "modeling/yang_jian_v4.bbmodel",
-  "source_sha256": "97864f5abe8e4aca2282c35c0bec71818dfd2517f20e32a6cd9c345489590a2c",
-  "cubes": 831,
-  "meshes": 270,
+  "source": "modeling/yang_jian_v5.bbmodel",
+  "source_sha256": "ecfebf37d8e9adfe83c7264f4ab0582a245968d9e0fe87137dbb0e14c50c300a",
+  "cubes": 824,
+  "meshes": 246,
   "bones": 46,
-  "rendered_faces": 12811,
+  "rendered_faces": 8741,
   "texture_size": [
     2048,
     2048

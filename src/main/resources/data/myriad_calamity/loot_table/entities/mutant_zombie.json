@@ -1,0 +1,16 @@
+{
+  "type": "minecraft:entity",
+  "pools": [
+    {
+      "bonus_rolls": 0.0,
+      "entries": [
+        {
+          "type": "minecraft:item",
+          "name": "myriad_calamity:hulk_hammer"
+        }
+      ],
+      "rolls": 1.0
+    }
+  ],
+  "random_sequence": "myriad_calamity:entities/mutant_zombie"
+}

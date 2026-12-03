@@ -43,6 +43,13 @@ public final class BattleMusicRules {
     }
 
     /**
+     * Whether the Dr. Zomboss arena score (Brainiac Maniac) must be (re)started.
+     */
+    public static boolean restartZombossTrack(boolean sameLevel,boolean sameBoss,boolean trackActive) {
+        return !sameLevel || !sameBoss || !trackActive;
+    }
+
+    /**
      * Returns true when a looping encounter track enters its tail crossfade window so the next loop
      * copy can fade in smoothly underneath the outgoing tail instead of hard-cutting at EOF.
      */

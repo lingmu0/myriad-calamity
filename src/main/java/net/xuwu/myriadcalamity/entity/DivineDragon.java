@@ -62,6 +62,7 @@ import net.xuwu.myriadcalamity.world.CloudWeather;
  *   - Solemn 6-second neck-droop and sakura-ash dissolve farewell at 0 HP (no execution).
  */
 public final class DivineDragon extends Monster {
+    public static final float ATTACK_BLEND_TICKS = 11.0F;
     public static final int IDLE = 0;
     public static final int INTRO_AWAKEN = 1;
     public static final int ROAR_PUSH = 2;
@@ -152,6 +153,7 @@ public final class DivineDragon extends Monster {
 
     public DivineDragon(EntityType<? extends Monster> type, Level level) {
         super(type, level);
+        entityData.set(DATA_ACTION_START, level.getGameTime());
         this.xpReward = 250;
         this.setNoGravity(true);
         this.noCulling = true;
@@ -184,13 +186,13 @@ public final class DivineDragon extends Monster {
     public int action() { return entityData.get(DATA_ACTION); }
     public long actionStartTick() { return entityData.get(DATA_ACTION_START); }
     public float actionAge(float partial) {
-        return Math.max(0.0F, (level().getGameTime() - entityData.get(DATA_ACTION_START)) + partial);
+        return DivineDragonMath.actionAgeTicks(level().getGameTime(), actionStartTick(), partial);
     }
     public int phase() { return entityData.get(DATA_PHASE); }
     public boolean isDissolving() { return entityData.get(DATA_DISSOLVING); }
     public float dissolveAge(float partial) {
         if (!isDissolving()) return 0.0F;
-        return Math.max(0.0F, (level().getGameTime() - entityData.get(DATA_DISSOLVE_START)) + partial);
+        return DivineDragonMath.actionAgeTicks(level().getGameTime(), entityData.get(DATA_DISSOLVE_START), partial);
     }
     public boolean isDissolveComplete() { return dissolveComplete; }
     public boolean isArenaBoss() { return arenaBoss; }
@@ -235,10 +237,6 @@ public final class DivineDragon extends Monster {
             return Math.max(0.0F, dissolveAge) / 20.0F;
         }
         float clampedAct = Math.max(0.0F, actAge);
-        if (action == IDLE) {
-            // Start Idle cleanly from frame 0 upon returning from any action so blending into neutral rest pose is silky!
-            return clampedAct / 20.0F;
-        }
         if (action == INTRO_AWAKEN) {
             // Hold pose 0 while concealed in the storm, then play the skyward roar right as the white flash reveals the boss!
             return DivineDragonMath.introRoarAnimSeconds(clampedAct);
@@ -252,6 +250,7 @@ public final class DivineDragon extends Monster {
                 ? 2.15F + whiffProgress * 0.25F
                 : Mth.lerp((whiffProgress - 0.55F) / 0.45F, 2.29F, 6.25F);
         }
+        // The clip sampler wraps idle using the elapsed time since this action began.
         return clampedAct / 20.0F;
     }
 
@@ -479,7 +478,7 @@ public final class DivineDragon extends Monster {
         }
 
         // High-priority 20% HP Finale (triggered once from IDLE)
-        if (phase2Triggered && !finaleTriggered && curAct == IDLE
+        if (phase2Triggered && !finaleTriggered && curAct == IDLE && cooldownTicks == 0
                 && getHealth() <= getMaxHealth() * DivineDragonMath.FINALE_HEALTH_THRESHOLD
                 && target != null) {
             finaleTriggered = true;
@@ -741,74 +740,53 @@ public final class DivineDragon extends Monster {
             case ROAR_PUSH -> {
                 if (t == 10) playBossSound(MyriadCalamity.DIVINE_DRAGON_COIL.get(), 7.2F, naturalPitch());
                 if (t == 24) fireGaleRoar();
-                if (t >= 72) finishAction(30);
+                if (t >= 72) finishAction(phase() >= 2 ? 12 : 18);
             }
             case SLASH_SWEEP -> {
-                if (t == 10) {
-                    playBossSound(MyriadCalamity.DIVINE_DRAGON_SWORD_SWING.get(), 7.6F, naturalPitch());
-                    playBossSound(MyriadCalamity.DIVINE_DRAGON_ATTACK_ROAR.get(), 7.4F, naturalPitch());
-                }
-                if (t == 30) fireSweepWave(target, 1.0F, true);
-                if (t >= 72) finishAction(phase() >= 2 ? 26 : 34);
+                if (t == 10) playBossSound(MyriadCalamity.DIVINE_DRAGON_ATTACK_ROAR.get(), 7.4F, naturalPitch());
+                if (swordStrike(t, DivineDragonStrike.SWEEP)) fireSweepWave(target, 1.0F, true);
+                if (t >= 72) finishAction(phase() >= 2 ? 10 : 16);
             }
             case SLASH_VERTICAL -> {
-                if (t == 10) {
-                    playBossSound(MyriadCalamity.DIVINE_DRAGON_SWORD_SWING.get(), 7.6F, naturalPitch());
-                    playBossSound(MyriadCalamity.DIVINE_DRAGON_ATTACK_ROAR.get(), 7.4F, naturalPitch());
-                }
-                if (t == 34) fireVerticalCleave(target, 1.0F, true);
-                if (t >= 80) finishAction(phase() >= 2 ? 26 : 34);
+                if (t == 10) playBossSound(MyriadCalamity.DIVINE_DRAGON_ATTACK_ROAR.get(), 7.4F, naturalPitch());
+                if (swordStrike(t, DivineDragonStrike.VERTICAL)) fireVerticalCleave(target, 1.0F, true);
+                if (t >= 80) finishAction(phase() >= 2 ? 10 : 16);
             }
             case SLASH_FAN -> {
-                if (t == 8) playBossSound(MyriadCalamity.DIVINE_DRAGON_SWORD_SWING.get(), 7.6F, naturalPitch());
-                if (t == 24) fireFanBlades(target, phase() >= 2 ? 7 : 5);
-                if (t >= 60) finishAction(phase() >= 2 ? 26 : 36);
+                if (swordStrike(t, DivineDragonStrike.FAN)) fireFanBlades(target, phase() >= 2 ? 7 : 5);
+                if (t >= 60) finishAction(phase() >= 2 ? 8 : 14);
             }
             case SLASH_SLAM -> {
-                if (t == 8) {
-                    playBossSound(MyriadCalamity.DIVINE_DRAGON_SWORD_SWING.get(), 7.8F, naturalPitch());
-                    playBossSound(MyriadCalamity.DIVINE_DRAGON_ATTACK_ROAR.get(), 7.6F, naturalPitch());
-                }
-                if (t == 28) fireVerticalCleave(target, 1.15F, true);
-                if (t >= 80) finishAction(phase() >= 2 ? 26 : 36);
+                if (t == 8) playBossSound(MyriadCalamity.DIVINE_DRAGON_ATTACK_ROAR.get(), 7.6F, naturalPitch());
+                if (swordStrike(t, DivineDragonStrike.SLAM)) fireVerticalCleave(target, 1.15F, true);
+                if (t >= 80) finishAction(phase() >= 2 ? 12 : 18);
             }
             case SLASH_COMBO -> {
-                if (t == 8) {
-                    playBossSound(MyriadCalamity.DIVINE_DRAGON_ATTACK_ROAR.get(), 7.6F, naturalPitch());
-                    playBossSound(MyriadCalamity.DIVINE_DRAGON_SWORD_SWING.get(), 7.6F, naturalPitch());
-                }
-                if (t == 27) fireVerticalCleave(target, 0.95F, true);
-                if (t == 36) playBossSound(MyriadCalamity.DIVINE_DRAGON_SWORD_SWING.get(), 7.6F, naturalPitch());
-                if (t == 46) fireSweepWave(target, 0.95F, true);
-                if (t == 60) playBossSound(MyriadCalamity.DIVINE_DRAGON_SWORD_SWING.get(), 7.6F, 1.04F);
-                if (t == 70) fireFanBlades(target, 5);
-                if (t >= 100) finishAction(34);
+                if (t == 8) playBossSound(MyriadCalamity.DIVINE_DRAGON_ATTACK_ROAR.get(), 7.6F, naturalPitch());
+                if (swordStrike(t, DivineDragonStrike.COMBO_FIRST)) fireVerticalCleave(target, 0.95F, true);
+                if (swordStrike(t, DivineDragonStrike.COMBO_SECOND)) fireSweepWave(target, 0.95F, true);
+                if (swordStrike(t, DivineDragonStrike.COMBO_THIRD)) fireFanBlades(target, 5);
+                if (t >= 100) finishAction(phase() >= 2 ? 14 : 18);
             }
             case SLASH_WIDE_ARC -> {
                 if (t == 12) {
                     playBossSound(MyriadCalamity.DIVINE_DRAGON_COIL.get(), 7.4F, naturalPitch());
                     playBossSound(MyriadCalamity.DIVINE_DRAGON_ATTACK_ROAR.get(), 7.6F, naturalPitch());
                 }
-                if (t == 26) playBossSound(MyriadCalamity.DIVINE_DRAGON_SWORD_SWING.get(), 7.8F, naturalPitch());
-                if (t == 42) fireSweepWave(target, 1.15F, true);
-                if (t >= 92) finishAction(30);
+                if (swordStrike(t, DivineDragonStrike.WIDE_ARC)) fireSweepWave(target, 1.15F, true);
+                if (t >= 92) finishAction(phase() >= 2 ? 10 : 16);
             }
             case TEMPEST_BARRAGE -> {
                 if (t == 4) playBossSound(MyriadCalamity.DIVINE_DRAGON_GALE_ROAR.get(), 8.5F, naturalPitch());
-                if (t == 12) playBossSound(MyriadCalamity.DIVINE_DRAGON_SWORD_SWING.get(), 7.6F, naturalPitch());
-                if (t == 23) fireSweepWave(target, 0.95F, true);
-                if (t == 36) playBossSound(MyriadCalamity.DIVINE_DRAGON_SWORD_SWING.get(), 7.6F, naturalPitch());
-                if (t == 46) fireVerticalCleave(target, 0.95F, true);
-                if (t == 56) playBossSound(MyriadCalamity.DIVINE_DRAGON_SWORD_SWING.get(), 7.6F, 1.04F);
-                if (t == 64) fireFanBlades(target, 5);
-                if (t == 80) playBossSound(MyriadCalamity.DIVINE_DRAGON_SWORD_SWING.get(), 7.8F, naturalPitch());
-                if (t == 90) fireSweepWave(target, 1.05F, true);
-                if (t == 104) playBossSound(MyriadCalamity.DIVINE_DRAGON_SWORD_SWING.get(), 8.0F, 0.94F);
-                if (t == 113) {
+                if (swordStrike(t, DivineDragonStrike.TEMPEST_FIRST)) fireSweepWave(target, 0.95F, true);
+                if (swordStrike(t, DivineDragonStrike.TEMPEST_SECOND)) fireVerticalCleave(target, 0.95F, true);
+                if (swordStrike(t, DivineDragonStrike.TEMPEST_THIRD)) fireFanBlades(target, 5);
+                if (swordStrike(t, DivineDragonStrike.TEMPEST_FOURTH)) fireSweepWave(target, 1.05F, true);
+                if (swordStrike(t, DivineDragonStrike.TEMPEST_FIFTH)) {
                     fireVerticalCleave(target, 1.05F, true);
                     fireSweepWave(target, 0.95F, false);
                 }
-                if (t >= 140) finishAction(46);
+                if (t >= 140) finishAction(22);
             }
             case SUMMON_LIGHTNING -> {
                 if (t == 10) {
@@ -817,41 +795,35 @@ public final class DivineDragon extends Monster {
                 }
                 if (t == 28) spawnTargetedLightningBarrage(target, phase() >= 2 ? 13 : 10);
                 if (phase() >= 2 && t == 58) spawnTargetedLightningBarrage(target, 12);
-                if (t >= 88) finishAction(phase() >= 2 ? 28 : 38);
+                if (t >= 88) finishAction(phase() >= 2 ? 16 : 22);
             }
             case THUNDER_CATACLYSM -> {
                 if (t == 8) playBossSound(MyriadCalamity.DIVINE_DRAGON_THUNDER_ROAR.get(), 8.5F, naturalPitch());
                 if (t == 16) playBossSound(MyriadCalamity.DIVINE_DRAGON_THUNDER_CHARGE.get(), 8.2F, naturalPitch());
                 if (t == 34 || t == 58 || t == 78) spawnSkyCataclysmWave(target);
-                if (t == 88) fireShockwaveRing(target, 1.65F);
-                if (t >= 112) finishAction(52);
+                if (swordStrike(t, DivineDragonStrike.CATACLYSM)) fireShockwaveRing(target, 1.65F);
+                if (t >= 112) finishAction(26);
             }
             case CROSS_GALE_CLEAVE -> {
-                if (t == 8) {
-                    playBossSound(MyriadCalamity.DIVINE_DRAGON_SWORD_SWING.get(), 7.8F, naturalPitch());
-                    playBossSound(MyriadCalamity.DIVINE_DRAGON_ATTACK_ROAR.get(), 7.6F, naturalPitch());
-                }
-                if (t == 21) fireCrossGaleSlash(target, -42.0F);
-                if (t == 33) playBossSound(MyriadCalamity.DIVINE_DRAGON_SWORD_SWING.get(), 7.8F, 1.05F);
-                if (t == 41) fireCrossGaleSlash(target, 42.0F);
-                if (t >= 84) finishAction(phase() >= 2 ? 26 : 34);
+                if (t == 8) playBossSound(MyriadCalamity.DIVINE_DRAGON_ATTACK_ROAR.get(), 7.6F, naturalPitch());
+                if (swordStrike(t, DivineDragonStrike.CROSS_GALE_FIRST)) fireCrossGaleSlash(target, -42.0F);
+                if (swordStrike(t, DivineDragonStrike.CROSS_GALE_SECOND)) fireCrossGaleSlash(target, 42.0F);
+                if (t >= 84) finishAction(phase() >= 2 ? 10 : 16);
             }
             case SHOCKWAVE_RING -> {
                 if (t == 8) playBossSound(MyriadCalamity.DIVINE_DRAGON_COIL.get(), 7.6F, naturalPitch());
-                if (t == 14) playBossSound(MyriadCalamity.DIVINE_DRAGON_SWORD_SWING.get(), 7.8F, naturalPitch());
-                if (t == 25) fireShockwaveRing(target, 1.58F);
-                if (t == 35) playBossSound(MyriadCalamity.DIVINE_DRAGON_SWORD_SWING.get(), 7.8F, 1.05F);
-                if (t == 43) {
+                if (swordStrike(t, DivineDragonStrike.RING_FIRST)) fireShockwaveRing(target, 1.58F);
+                if (swordStrike(t, DivineDragonStrike.RING_SECOND)) {
                     fireShockwaveRing(target, 1.72F);
                     if (phase() >= 2) fireShockwaveRing(target, 1.28F);
                 }
-                if (t >= 78) finishAction(phase() >= 2 ? 26 : 34);
+                if (t >= 78) finishAction(phase() >= 2 ? 12 : 18);
             }
             case FEATHER_BARRAGE -> {
                 if (t == 8) playBossSound(MyriadCalamity.DIVINE_DRAGON_THUNDER_ROAR.get(), 8.4F, 1.04F);
                 int perWave = phase() >= 2 ? DivineDragonMath.FEATHER_PER_WAVE_P2 : DivineDragonMath.FEATHER_PER_WAVE_P1;
                 if (t == 12) spawnSakuraFeathers(target, perWave);
-                if (t >= 110) finishAction(phase() >= 2 ? 28 : 36);
+                if (t >= 110) finishAction(phase() >= 2 ? 14 : 20);
             }
             case SWEEPING_GALE_BREATH -> {
                 if (t == 6) {
@@ -872,7 +844,7 @@ public final class DivineDragon extends Monster {
                     playBossSound(MyriadCalamity.DIVINE_DRAGON_GALE_ROAR.get(), 8.6F, 1.05F);
                 }
                 if (t >= 80 && t <= 128) tickSweepingGaleBreath(t, target);
-                if (t >= 150) finishAction(phase() >= 2 ? 30 : 38);
+                if (t >= 150) finishAction(phase() >= 2 ? 16 : 22);
             }
             case CLOUD_SEA_TORNADO -> {
                 if (t == 10) playBossSound(MyriadCalamity.DIVINE_DRAGON_COIL.get(), 7.8F, naturalPitch());
@@ -882,21 +854,19 @@ public final class DivineDragon extends Monster {
                         ? DivineDragonMath.TORNADO_COUNT_LOW_HP
                         : DivineDragonMath.TORNADO_COUNT_NORMAL);
                 }
-                if (t >= 96) finishAction(32);
+                if (t >= 96) finishAction(phase() >= 2 ? 14 : 20);
             }
             case SKY_BITE_THROW -> tickSkyBiteThrow(t, target);
             case STAGGER_COLLAPSE -> {
-                if (t >= DivineDragonMath.STAGGER_DURATION_TICKS) finishAction(22);
+                if (t >= DivineDragonMath.STAGGER_DURATION_TICKS) finishAction(14);
             }
             case TWIN_MOON_SLASH -> {
-                if (t == 10) playBossSound(MyriadCalamity.DIVINE_DRAGON_SWORD_SWING.get(), 7.8F, naturalPitch());
-                if (t == 31) fireSweepWave(target, 1.0F, true);
-                if (t == 45) playBossSound(MyriadCalamity.DIVINE_DRAGON_SWORD_SWING.get(), 7.8F, 1.08F);
-                if (t == 55) fireHighMoonArc(target, 1.1F);
-                if (t >= 104) finishAction(32);
+                if (swordStrike(t, DivineDragonStrike.TWIN_MOON_LOW)) fireSweepWave(target, 1.0F, true);
+                if (swordStrike(t, DivineDragonStrike.TWIN_MOON_HIGH)) fireHighMoonArc(target, 1.1F);
+                if (t >= 104) finishAction(phase() >= 2 ? 12 : 17);
             }
             case FINALE_JUDGMENT -> tickFinaleJudgment(t, target);
-            default -> finishAction(30);
+            default -> finishAction(16);
         }
     }
 
@@ -1012,10 +982,7 @@ public final class DivineDragon extends Monster {
 
     private void finishAction(int cd) {
         releaseGrabbedTarget(true);
-        syncGrabInfo(GRAB_NONE);
-        entityData.set(DATA_ACTION, IDLE);
-        entityData.set(DATA_ACTION_START, level().getGameTime());
-        actionTick = 0;
+        startAction(IDLE);
         cooldownTicks = cd;
     }
 
@@ -1064,6 +1031,14 @@ public final class DivineDragon extends Monster {
     }
 
     // ==================== EXISTING & NEW SKILL EXECUTORS ====================
+
+    private boolean swordStrike(int tick, DivineDragonStrike cue) {
+        if (tick == cue.swingTick()) {
+            float pitch = cue.pitch() > 0.0F ? cue.pitch() : naturalPitch();
+            playBossSound(MyriadCalamity.DIVINE_DRAGON_SWORD_SWING.get(), cue.volume(), pitch);
+        }
+        return tick == cue.impactTick();
+    }
 
     private void fireSweepWave(LivingEntity target, float dmgScale, boolean playSound) {
         Vec3 dir = aimSwordSlash(target);
@@ -1283,15 +1258,20 @@ public final class DivineDragon extends Monster {
 
         // Branch A: Whiffed bite -> 1.5s low-head punish window, finish at t=90
         if (gs == GRAB_WHIFF) {
-            if (t >= 90) finishAction(34);
+            if (t >= 90) finishAction(phase() >= 2 ? 12 : 18);
+            return;
+        }
+
+        // Once the victim has been released, finish the authored recovery.
+        if (gs == GRAB_AIR_THUNDER && t > 118) {
+            if (t >= 126) finishAction(24);
             return;
         }
 
         // Branch B: Caught victim -> must remain valid throughout throw & 4-bolt thunder execution
         LivingEntity victim = resolveGrabbedTarget(sl);
         if (victim == null || !victim.isAlive() || victim.isSpectator()) {
-            releaseGrabbedTarget(true);
-            finishAction(36);
+            finishAction(phase() >= 2 ? 14 : 20);
             return;
         }
 
@@ -1337,9 +1317,6 @@ public final class DivineDragon extends Monster {
             }
             if (t == 118) {
                 releaseGrabbedTarget(true);
-            }
-            if (t >= 126) {
-                finishAction(48);
             }
         }
     }
@@ -1433,23 +1410,21 @@ public final class DivineDragon extends Monster {
             spawnCloudSeaTornadoes(target, DivineDragonMath.TORNADO_COUNT_FINALE);
         }
         // Wave 1: double shockwave rings + outer lightning
-        if (t == 42 || t == 65) playBossSound(MyriadCalamity.DIVINE_DRAGON_SWORD_SWING.get(), 7.8F, naturalPitch());
-        if (t == 51) fireShockwaveRing(target, 1.60F);
+        if (swordStrike(t, DivineDragonStrike.FINALE_RING_FIRST)) fireShockwaveRing(target, 1.60F);
         if (t == 62) spawnTargetedLightningBarrage(target, 14);
-        if (t == 73) fireShockwaveRing(target, 1.72F);
+        if (swordStrike(t, DivineDragonStrike.FINALE_RING_SECOND)) fireShockwaveRing(target, 1.72F);
         // Wave 2: Cross-Gale X-slash (-42 deg then +42 deg) + dense storm bolts
-        if (t == 88 || t == 112) playBossSound(MyriadCalamity.DIVINE_DRAGON_SWORD_SWING.get(), 8.0F, naturalPitch());
-        if (t == 94) fireCrossGaleSlash(target, -42.0F);
+        if (swordStrike(t, DivineDragonStrike.FINALE_CROSS_FIRST)) fireCrossGaleSlash(target, -42.0F);
         if (t == 112) spawnTargetedLightningBarrage(target, 14);
-        if (t == 118) fireCrossGaleSlash(target, 42.0F);
-        // Wave 3: 3x12 = 36 orbiting Everblossom Spirit-Swords + towering vertical finisher (tick 172)
+        if (swordStrike(t, DivineDragonStrike.FINALE_CROSS_SECOND)) fireCrossGaleSlash(target, 42.0F);
+        // Wave 3: 3x12 = 36 orbiting Everblossom Spirit-Swords + towering vertical finisher
         if (t == 142) spawnSakuraFeathers(target, DivineDragonMath.FEATHER_PER_WAVE_FINALE);
-        if (t == 172) {
+        if (swordStrike(t, DivineDragonStrike.FINALE_CLEAVE)) {
             fireVerticalCleave(target, 1.20F, true);
             playBossSound(MyriadCalamity.DIVINE_DRAGON_CATACLYSM.get(), 8.5F, naturalPitch());
         }
         // t = 190..246: brief exhausted head droop (2x stagger efficiency!)
-        if (t >= 246) finishAction(56);
+        if (t >= 246) finishAction(26);
     }
 
     private void fireGaleRoar() {
@@ -1756,6 +1731,7 @@ public final class DivineDragon extends Monster {
         tag.putInt("Action", action());
         tag.putInt("PrepareTicks", prepareTicks);
         tag.putInt("ActionTick", actionTick);
+        tag.putInt("CooldownTicks", cooldownTicks);
         tag.putInt("DissolveTick", dissolveTick);
         tag.putFloat("TargetYaw", entityData.get(DATA_TARGET_YAW));
         if (action() == SKY_BITE_THROW && grabState() == GRAB_TELEGRAPH) {
@@ -1781,6 +1757,7 @@ public final class DivineDragon extends Monster {
         if (tag.contains("Action")) entityData.set(DATA_ACTION, tag.getInt("Action"));
         prepareTicks = tag.getInt("PrepareTicks");
         actionTick = tag.getInt("ActionTick");
+        if (tag.contains("CooldownTicks")) cooldownTicks = Math.max(0, tag.getInt("CooldownTicks"));
         dissolveTick = tag.getInt("DissolveTick");
         entityData.set(DATA_TARGET_YAW, tag.getFloat("TargetYaw"));
         if (action() == SKY_BITE_THROW) {

@@ -14,12 +14,12 @@ import org.joml.Matrix4f;
 
 /** Repeated strikes and leaping ground arcs are staggered within the server-defined thunder field. */
 public final class LightningTrailRenderer extends EntityRenderer<LightningTrail> {
-    private static final int GLOW_RGB=0x2456D6,CORE_RGB=0xDEF0FF;
-    private static final int ARC_RGB=0x3C78EB;
+    private static final int GLOW_RGB=0x109EFF,ARC_RGB=0x4CE2FF,CORE_RGB=0xF6FFFF;
 
     public LightningTrailRenderer(EntityRendererProvider.Context context) { super(context);shadowRadius=0; }
 
     @Override public void render(LightningTrail trail,float yaw,float partial,PoseStack pose,MultiBufferSource buffers,int light) {
+        if (ShaderPackSupport.pass() == ShaderPackSupport.Pass.SHADOW) return;
         if(!trail.live(partial))return;
         Vec3 origin=trail.position();
         Vec3 anchor=trail.anchor().subtract(origin),end=trail.scarEnd().subtract(origin),center=trail.scarCenter().subtract(origin);
@@ -29,12 +29,13 @@ public final class LightningTrailRenderer extends EntityRenderer<LightningTrail>
         float age=trail.effectAge(partial);
         float fade=trail.persistent()?1F:Math.min(1,Math.max(.15F,(trail.lifetime()-age)/9F));
         double breathe=.5+.5*Math.sin(age*.32+trail.getId()*.7);
-        VertexConsumer v=CombatEffectRenderLayer.buffer(buffers);
+        VertexConsumer v=CombatEffectRenderLayer.translucentBuffer(buffers);
+        VertexConsumer va=CombatEffectRenderLayer.additiveBuffer(buffers);
         double headingX=end.x-anchor.x,headingZ=end.z-anchor.z;
         if(MyriadConfig.showYangJianAttackIndicators()) {
             double[][] outline=LightningScar.outline(shape,anchor.x,anchor.z,headingX,headingZ,center.x,center.z,radius,arc);
             double washY=.03,rimY=.055;
-            int wash=color((16+14*breathe)*fade,GLOW_RGB);
+            int wash=color((16+14*breathe)*fade,0x22B4FF);
             for(int i=1;i<outline.length-1;i++) {
                 Vec3 a=point(outline[0],washY),b=point(outline[i],washY),c=point(outline[i+1],washY);
                 quad(v,pose,a,b,c,c,wash);
@@ -43,8 +44,9 @@ public final class LightningTrailRenderer extends EntityRenderer<LightningTrail>
             for(int i=0;i<outline.length-1;i++) {
                 double jitter=.10*Math.sin(i*12.9898+trail.getId()*3.1+frame*2.6*fade);
                 Vec3 a=point(outline[i],rimY).add(jitter,0,jitter*.6),b=point(outline[i+1],rimY).add(jitter,0,jitter*.6);
-                ribbon(v,pose,a,b,.062,color((120+45*breathe)*fade,ARC_RGB));
-                ribbon(v,pose,a,b,.024,color((190+45*breathe)*fade,CORE_RGB));
+                ribbon(va,pose,a,b,.090,color((32+24*breathe)*fade,GLOW_RGB));
+                ribbon(va,pose,a,b,.062,color((120+45*breathe)*fade,ARC_RGB));
+                ribbon(va,pose,a,b,.024,color((190+45*breathe)*fade,CORE_RGB));
             }
         }
         double[][] strikes=LightningScar.pillars(shape,anchor.x,anchor.z,headingX,headingZ,center.x,center.z,
@@ -53,7 +55,7 @@ public final class LightningTrailRenderer extends EntityRenderer<LightningTrail>
         double spread=Math.min(radius*.58,2.10);
         Matrix4f matrix=pose.last().pose();
         for(int i=0;i<strikes.length;i++) {
-            YangJianLightningEffects.strike(v,matrix,point(strikes[i],.044),LightningScar.PILLAR_HEIGHT,
+            YangJianLightningEffects.strike(va,matrix,point(strikes[i],.044),LightningScar.PILLAR_HEIGHT,
                 spread,.21,age-i*3,interval,trail.getId()+i*37,YangJianVisuals.BLUE,fade);
         }
         // Subtle low-lying crackling arc filaments jumping between nearby strike points in the electric field
@@ -62,7 +64,7 @@ public final class LightningTrailRenderer extends EntityRenderer<LightningTrail>
             int nextPair=(activePair+1)%strikes.length;
             Vec3 pA=point(strikes[activePair],.16), pB=point(strikes[nextPair],.16);
             if(pA.distanceToSqr(pB)<=64) {
-                YangJianVisuals.bolt(v,matrix,pA,pB,.034,.22,age,trail.getId()+activePair*53,
+                YangJianVisuals.bolt(va,matrix,pA,pB,.034,.22,age,trail.getId()+activePair*53,
                     YangJianVisuals.BLUE,fade*(.45+.35*breathe),false);
             }
         }

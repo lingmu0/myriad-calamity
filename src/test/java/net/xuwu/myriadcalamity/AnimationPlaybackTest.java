@@ -34,11 +34,15 @@ public final class AnimationPlaybackTest {
         var target=pose(10,10,2);
         var start=body(dancer.apply("dash",1,4,target));
         check(near(start.position()[0],0)&&near(start.rotation()[1],350),"A new attack starts at the displayed source pose");
+        var easedStart = body(dancer.apply("dash", 1.04F, 4, target));
+        check(easedStart.position()[0] < 0.00015F, "The first one percent has negligible acceleration");
         var quarter=body(dancer.apply("dash",2,4,target));
-        check(near(quarter.position()[0],1.5625F),"Transition eases gently into the new pose");
+        check(near(quarter.position()[0],1.03515625F),"Transition eases gently into the new pose");
         var half=body(dancer.apply("dash",3,4,target));
         check(near(half.rotation()[1],360),"350 to 10 degrees crosses zero along the short arc");
         check(near(half.position()[0],5)&&near(half.scale()[0],1.5F),"Position and scale blend with rotation");
+        var easedEnd = body(dancer.apply("dash", 4.96F, 4, target));
+        check(10.0F - easedEnd.position()[0] < 0.00015F, "The final one percent settles with negligible acceleration");
         var end=body(dancer.apply("dash",5,4,target));
         check(near(end.rotation()[1],370)&&near(end.position()[0],10),"Transition reaches the destination without residual lag");
         var fullTurn=body(dancer.apply("dash",6,4,pose(10,730,2)));
@@ -51,6 +55,20 @@ public final class AnimationPlaybackTest {
         check(near(sparseHalf.rotation()[1],half.rotation()[1])&&near(sparseHalf.position()[0],half.position()[0]),"Transitions are independent of render frame rate");
         var interrupt=body(sparse.apply("death",3,4,pose(-10,160,0.5F)));
         check(near(interrupt.position()[0],sparseHalf.position()[0])&&near(interrupt.rotation()[1],sparseHalf.rotation()[1]),"Interrupted attacks blend from the pose actually on screen");
+
+        var secondAttack = body(dancer.apply("secondAttack", 7, 4, pose(4, 350, 1)));
+        check(near(secondAttack.rotation()[1], fullTurn.rotation()[1]),
+            "An attack-to-attack transition keeps the outgoing rotation continuous");
+        var secondAttackEnd = body(dancer.apply("secondAttack", 11, 4, pose(4, 350, 1)));
+        check(near(secondAttackEnd.rotation()[1], 1070),
+            "Attack-to-attack uses the nearest equivalent rotation after a full turn");
+        var rest = body(dancer.apply("idle", 12, 4, pose(0, 5, 1)));
+        var repeatedRest = body(dancer.apply("idle", 12, 4, pose(0, 5, 1)));
+        check(near(rest.position()[0], 4) && near(repeatedRest.position()[0], 4),
+            "Repeated idle frames at the same clock leave the outgoing pose stable");
+        var restEnd = body(dancer.apply("idle", 16, 4, pose(0, 5, 1)));
+        check(near(restEnd.rotation()[1], 1085) && near(restEnd.position()[0], 0),
+            "Attack-to-idle returns to rest along the shortest arc");
 
         AnimationPlayback partner=new AnimationPlayback();
         partner.apply("idle",0,4,pose(-8,-20,1));

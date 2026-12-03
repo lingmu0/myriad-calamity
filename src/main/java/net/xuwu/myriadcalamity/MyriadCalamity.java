@@ -1,6 +1,7 @@
 package net.xuwu.myriadcalamity;
 
 import net.minecraft.core.registries.Registries;
+import net.minecraft.core.component.DataComponents;
 import net.minecraft.sounds.SoundEvent;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
@@ -13,6 +14,7 @@ import net.minecraft.world.level.material.MapColor;
 import net.minecraft.world.level.material.PushReaction;
 import net.neoforged.neoforge.registries.DeferredBlock;
 import net.xuwu.myriadcalamity.block.DanceAltarBlock;
+import net.xuwu.myriadcalamity.block.ZombossTombstoneBlock;
 import net.xuwu.myriadcalamity.world.ModStructures;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.Rarity;
@@ -22,6 +24,7 @@ import net.neoforged.fml.ModContainer;
 import net.neoforged.fml.config.ModConfig;
 import net.neoforged.neoforge.common.DeferredSpawnEggItem;
 import net.neoforged.neoforge.event.entity.EntityAttributeCreationEvent;
+import net.neoforged.neoforge.network.event.RegisterPayloadHandlersEvent;
 import net.neoforged.neoforge.registries.DeferredHolder;
 import net.neoforged.neoforge.registries.DeferredItem;
 import net.neoforged.neoforge.registries.DeferredRegister;
@@ -38,14 +41,36 @@ import net.xuwu.myriadcalamity.entity.DivineFlyingSword;
 import net.xuwu.myriadcalamity.entity.LightningTrail;
 import net.xuwu.myriadcalamity.entity.YangJianHazard;
 import net.xuwu.myriadcalamity.entity.DivineDragon;
+import net.xuwu.myriadcalamity.entity.DebugProjectile;
 import net.xuwu.myriadcalamity.entity.SakuraWindBlade;
 import net.xuwu.myriadcalamity.entity.DivineThunderHazard;
 import net.xuwu.myriadcalamity.entity.SakuraRingWave;
 import net.xuwu.myriadcalamity.entity.SakuraTornadoEntity;
 import net.xuwu.myriadcalamity.entity.SakuraFeatherBlade;
+import net.xuwu.myriadcalamity.entity.MutantZombie;
+import net.xuwu.myriadcalamity.entity.MutantSkeleton;
+import net.xuwu.myriadcalamity.mutant.MutantRegistry;
+import net.xuwu.myriadcalamity.mutant.HulkHammerItem;
+import net.xuwu.myriadcalamity.mutant.world.entity.MutantSkeletonBodyPart;
+import net.xuwu.myriadcalamity.mutant.world.entity.projectile.MutantArrow;
+import net.xuwu.myriadcalamity.entity.Zomboss;
+import net.xuwu.myriadcalamity.entity.ZombossProjectile;
+import net.xuwu.myriadcalamity.entity.ZombossCombat;
+import net.xuwu.myriadcalamity.entity.ZombossTombstone;
+import net.xuwu.myriadcalamity.entity.ZombossTombstoneRules;
+import net.xuwu.myriadcalamity.entity.SteveBoss;
+import net.xuwu.myriadcalamity.entity.SteveFishingHook;
+import net.xuwu.myriadcalamity.entity.StevePearl;
+import net.xuwu.myriadcalamity.item.ChallengeLetterItem;
+import net.xuwu.myriadcalamity.item.LanBroadcastItem;
+import net.xuwu.myriadcalamity.item.DebugProjectileStickItem;
 import net.xuwu.myriadcalamity.item.CloudTalismanItem;
 import net.xuwu.myriadcalamity.item.EverblossomBranchItem;
 import net.xuwu.myriadcalamity.item.DivineDragonTearsItem;
+import net.xuwu.myriadcalamity.network.PixelFxPayload;
+import net.xuwu.myriadcalamity.network.DebugStickAdjustPayload;
+import net.minecraft.server.level.ServerPlayer;
+import net.xuwu.myriadcalamity.world.PixelFx;
 
 @Mod(MyriadCalamity.ID)
 public final class MyriadCalamity {
@@ -56,6 +81,9 @@ public final class MyriadCalamity {
     public static final DeferredHolder<MobEffect, RoarMarkEffect> ROAR_MARK = EFFECTS.register("roar_mark", RoarMarkEffect::new);
     public static final DeferredRegister.Blocks BLOCKS=DeferredRegister.createBlocks(ID);
     public static final DeferredBlock<DanceAltarBlock> ALTAR=BLOCKS.register("dance_altar",()->new DanceAltarBlock(BlockBehaviour.Properties.of().mapColor(MapColor.COLOR_ORANGE).strength(-1,3600000).sound(SoundType.COPPER).lightLevel(s->9).pushReaction(PushReaction.BLOCK)));
+    public static final DeferredBlock<ZombossTombstoneBlock> ZOMBOSS_TOMBSTONE_BASE = BLOCKS.register("zomboss_tombstone_base",
+        () -> new ZombossTombstoneBlock(BlockBehaviour.Properties.of().mapColor(MapColor.COLOR_GRAY).strength(5, 12)
+            .sound(SoundType.STONE).noOcclusion().noLootTable().pushReaction(PushReaction.BLOCK)));
     public static final DeferredRegister.Items ITEMS = DeferredRegister.createItems(ID);
     public static final DeferredRegister<CreativeModeTab> TABS = DeferredRegister.create(Registries.CREATIVE_MODE_TAB, ID);
     public static final DeferredHolder<EntityType<?>, EntityType<CogworkDancer>> DANCER = ENTITIES.register("cogwork_dancer",
@@ -105,6 +133,48 @@ public final class MyriadCalamity {
     public static final DeferredHolder<EntityType<?>, EntityType<SakuraFeatherBlade>> SAKURA_FEATHER_BLADE = ENTITIES.register("sakura_feather_blade",
         () -> EntityType.Builder.<SakuraFeatherBlade>of(SakuraFeatherBlade::new, MobCategory.MISC).sized(0.8F, 0.8F)
             .fireImmune().clientTrackingRange(24).updateInterval(1).build(ID + ":sakura_feather_blade"));
+    public static final DeferredHolder<EntityType<?>, EntityType<DebugProjectile>> DEBUG_PROJECTILE = ENTITIES.register("debug_projectile",
+        () -> EntityType.Builder.<DebugProjectile>of(DebugProjectile::new, MobCategory.MISC)
+            .sized(.15F, .15F).clientTrackingRange(8).updateInterval(2).noSave().build("debug_projectile"));
+    public static final DeferredHolder<EntityType<?>, EntityType<Zomboss>> ZOMBOSS = ENTITIES.register("zomboss",
+        () -> EntityType.Builder.of(Zomboss::new, MobCategory.MONSTER).sized(.5F, .5F)
+            .noSave().noSummon().clientTrackingRange(12).build(ID + ":zomboss"));
+    public static final DeferredHolder<EntityType<?>, EntityType<Zomboss.Part>> ZOMBOSS_PART = ENTITIES.register("zomboss_part",
+        () -> EntityType.Builder.<Zomboss.Part>of(Zomboss.Part::new, MobCategory.MISC).sized(ZombossCombat.LEG_WIDTH, 14)
+            .noSave().noSummon().clientTrackingRange(12).updateInterval(1).build(ID + ":zomboss_part"));
+    public static final DeferredHolder<EntityType<?>, EntityType<ZombossTombstone>> ZOMBOSS_TOMBSTONE = ENTITIES.register("zomboss_tombstone",
+        () -> EntityType.Builder.of(ZombossTombstone::new, MobCategory.MISC)
+            .sized(ZombossTombstoneRules.MARKER_WIDTH, ZombossTombstoneRules.MARKER_HEIGHT)
+            .noSave().noSummon().clientTrackingRange(12).build(ID + ":zomboss_tombstone"));
+    public static final DeferredHolder<EntityType<?>, EntityType<ZombossProjectile>> ZOMBOSS_RV = ENTITIES.register("zomboss_rv",
+        () -> EntityType.Builder.<ZombossProjectile>of(ZombossProjectile::new, MobCategory.MISC)
+            .sized(ZombossProjectile.RV_WIDTH, ZombossProjectile.RV_HEIGHT)
+            .noSave().noSummon().clientTrackingRange(12).updateInterval(1).build(ID + ":zomboss_rv"));
+    public static final DeferredHolder<EntityType<?>, EntityType<ZombossProjectile>> ZOMBOSS_ELEMENTAL_BALL = ENTITIES.register("zomboss_elemental_ball",
+        () -> EntityType.Builder.<ZombossProjectile>of(ZombossProjectile::new, MobCategory.MISC)
+            .sized(ZombossProjectile.BALL_DIAMETER, ZombossProjectile.BALL_DIAMETER)
+            .noSave().noSummon().clientTrackingRange(12).updateInterval(1).build(ID + ":zomboss_elemental_ball"));
+    public static final DeferredHolder<EntityType<?>, EntityType<MutantZombie>> MUTANT_ZOMBIE = ENTITIES.register("mutant_zombie",
+        () -> EntityType.Builder.of(MutantZombie::new, MobCategory.MONSTER).sized(1.8F, 3.2F).eyeHeight(2.8F)
+            .clientTrackingRange(10).build(ID + ":mutant_zombie"));
+    public static final DeferredHolder<EntityType<?>, EntityType<MutantSkeleton>> MUTANT_SKELETON = ENTITIES.register("mutant_skeleton",
+        () -> EntityType.Builder.of(MutantSkeleton::new, MobCategory.MONSTER).sized(1.2F, 3.6F).eyeHeight(3.25F)
+            .clientTrackingRange(10).build(ID + ":mutant_skeleton"));
+    public static final DeferredHolder<EntityType<?>, EntityType<MutantArrow>> MUTANT_ARROW = ENTITIES.register("mutant_arrow",
+        () -> EntityType.Builder.<MutantArrow>of(MutantArrow::new, MobCategory.MISC).noSave().noSummon()
+            .clientTrackingRange(8).updateInterval(1).setShouldReceiveVelocityUpdates(false).build(ID + ":mutant_arrow"));
+    public static final DeferredHolder<EntityType<?>, EntityType<MutantSkeletonBodyPart>> MUTANT_SKELETON_PART = ENTITIES.register("mutant_skeleton_part",
+        () -> EntityType.Builder.<MutantSkeletonBodyPart>of(MutantSkeletonBodyPart::new, MobCategory.MISC)
+            .sized(.7F, .7F).clientTrackingRange(8).updateInterval(10).noSummon().build(ID + ":mutant_skeleton_part"));
+    public static final DeferredHolder<EntityType<?>, EntityType<SteveBoss>> STEVE = ENTITIES.register("steve",
+        () -> EntityType.Builder.of(SteveBoss::new, MobCategory.MONSTER).sized(0.6F, 1.8F).eyeHeight(1.62F)
+            .clientTrackingRange(10).build(ID + ":steve"));
+    public static final DeferredHolder<EntityType<?>, EntityType<SteveFishingHook>> STEVE_HOOK = ENTITIES.register("steve_fishing_hook",
+        () -> EntityType.Builder.<SteveFishingHook>of(SteveFishingHook::new, MobCategory.MISC).sized(0.25F, 0.25F)
+            .noSave().noSummon().clientTrackingRange(10).updateInterval(1).build(ID + ":steve_fishing_hook"));
+    public static final DeferredHolder<EntityType<?>, EntityType<StevePearl>> STEVE_PEARL = ENTITIES.register("steve_pearl",
+        () -> EntityType.Builder.<StevePearl>of(StevePearl::new, MobCategory.MISC).sized(0.25F, 0.25F)
+            .noSave().noSummon().clientTrackingRange(10).updateInterval(1).build(ID + ":steve_pearl"));
     public static final DeferredHolder<SoundEvent, SoundEvent> DANCER_MUSIC_PHASE2 = music("music.cogwork_dancer_phase2");
     public static final DeferredHolder<SoundEvent, SoundEvent> DANCER_MUSIC_PHASE3 = music("music.cogwork_dancer_phase3");
     public static final DeferredHolder<SoundEvent, SoundEvent> DANCER_MUSIC_PHASE4 = music("music.cogwork_dancer_phase4");
@@ -124,6 +194,24 @@ public final class MyriadCalamity {
     public static final DeferredHolder<SoundEvent, SoundEvent> DIVINE_DRAGON_CATACLYSM = music("entity.divine_dragon.cataclysm");
     public static final DeferredHolder<SoundEvent, SoundEvent> DIVINE_DRAGON_DEATH_CRY = music("entity.divine_dragon.death_cry");
     public static final DeferredHolder<SoundEvent, SoundEvent> DIVINE_DRAGON_HURT = music("entity.divine_dragon.hurt");
+    public static final DeferredHolder<SoundEvent, SoundEvent> ZOMBOSS_MUSIC = music("music.zomboss_battle");
+    public static final DeferredHolder<SoundEvent, SoundEvent> ZOMBOSS_STEP = SOUND_EVENTS.register("entity.zomboss.step",
+        () -> SoundEvent.createFixedRangeEvent(id("entity.zomboss.step"), 64.0F));
+    public static final DeferredHolder<SoundEvent, SoundEvent> ZOMBOSS_STOMP = SOUND_EVENTS.register("entity.zomboss.stomp",
+        () -> SoundEvent.createFixedRangeEvent(id("entity.zomboss.stomp"), 64.0F));
+    public static final DeferredHolder<SoundEvent, SoundEvent> ZOMBOSS_HEAD_EMERGE = music("entity.zomboss.head_emerge");
+    public static final DeferredHolder<SoundEvent, SoundEvent> ZOMBOSS_HEAD_RETRACT = music("entity.zomboss.head_retract");
+    public static final DeferredHolder<SoundEvent, SoundEvent> ZOMBOSS_LAUGH = music("entity.zomboss.laugh");
+    public static final DeferredHolder<SoundEvent, SoundEvent> ZOMBOSS_RV_THROW = music("entity.zomboss.rv_throw");
+    public static final DeferredHolder<SoundEvent, SoundEvent> ZOMBOSS_RV_CRASH = music("entity.zomboss.rv_crash");
+    public static final DeferredHolder<SoundEvent, SoundEvent> ZOMBOSS_FIREBALL = music("entity.zomboss.fireball");
+    public static final DeferredHolder<SoundEvent, SoundEvent> ZOMBOSS_ICEBALL = music("entity.zomboss.iceball");
+    public static final DeferredHolder<SoundEvent, SoundEvent> ZOMBOSS_BALL_BOUNCE = music("entity.zomboss.ball_bounce");
+    public static final DeferredHolder<SoundEvent, SoundEvent> ZOMBOSS_BALL_COUNTER = music("entity.zomboss.ball_counter");
+    public static final DeferredHolder<SoundEvent, SoundEvent> ZOMBOSS_SUMMON = music("entity.zomboss.summon");
+    public static final DeferredHolder<SoundEvent, SoundEvent> ZOMBOSS_TOMBSTONE_RISE = music("entity.zomboss.tombstone");
+    public static final DeferredHolder<SoundEvent, SoundEvent> ZOMBOSS_HURT = music("entity.zomboss.hurt");
+    public static final DeferredHolder<SoundEvent, SoundEvent> ZOMBOSS_DEFEAT = music("entity.zomboss.defeat");
     public static final DeferredItem<Item> CORE = ITEMS.registerSimpleItem("cogwork_heart", new Item.Properties().rarity(Rarity.RARE));
     public static final DeferredItem<WindingKeyItem> KEY = ITEMS.register("winding_key", () -> new WindingKeyItem(new Item.Properties().stacksTo(16).rarity(Rarity.EPIC)));
     public static final DeferredItem<DeferredSpawnEggItem> EGG = ITEMS.register("cogwork_dancer_spawn_egg",
@@ -139,17 +227,40 @@ public final class MyriadCalamity {
         () -> new DivineDragonTearsItem(new Item.Properties().stacksTo(16).rarity(Rarity.EPIC)));
     public static final DeferredItem<DeferredSpawnEggItem> DIVINE_DRAGON_EGG = ITEMS.register("divine_dragon_spawn_egg",
         () -> new DeferredSpawnEggItem(DIVINE_DRAGON, 0xE6ECEA, 0x72C6A2, new Item.Properties()));
+    public static final DeferredItem<DeferredSpawnEggItem> MUTANT_ZOMBIE_EGG = ITEMS.register("mutant_zombie_spawn_egg",
+        () -> new DeferredSpawnEggItem(MUTANT_ZOMBIE, 0x2F4E2E, 0x5C8E46, new Item.Properties()));
+    public static final DeferredItem<DeferredSpawnEggItem> MUTANT_SKELETON_EGG = ITEMS.register("mutant_skeleton_spawn_egg",
+        () -> new DeferredSpawnEggItem(MUTANT_SKELETON, 0xD8DADC, 0x3BD6E8, new Item.Properties()));
+    public static final DeferredItem<DeferredSpawnEggItem> STEVE_SPAWN_EGG = ITEMS.register("steve_spawn_egg",
+        () -> new DeferredSpawnEggItem(STEVE, 0x00A7A8, 0x443A3B, new Item.Properties()));
+    public static final DeferredItem<ChallengeLetterItem> CHALLENGE_LETTER = ITEMS.register("challenge_letter",
+        () -> new ChallengeLetterItem(new Item.Properties().stacksTo(1).rarity(Rarity.EPIC)));
+    public static final DeferredItem<LanBroadcastItem> LAN_BROADCAST = ITEMS.register("lan_broadcast", LanBroadcastItem::new);
+    public static final DeferredItem<DebugProjectileStickItem> DEBUG_PROJECTILE_STICK = ITEMS.register("debug_projectile_stick",
+        () -> new DebugProjectileStickItem(new Item.Properties().stacksTo(1)));
+    public static final DeferredItem<Item> MUTANT_SKELETON_LIMB = ITEMS.registerSimpleItem("mutant_skeleton_limb");
+    public static final DeferredItem<Item> MUTANT_SKELETON_PELVIS = ITEMS.registerSimpleItem("mutant_skeleton_pelvis");
+    public static final DeferredItem<Item> MUTANT_SKELETON_RIB = ITEMS.registerSimpleItem("mutant_skeleton_rib");
+    public static final DeferredItem<Item> MUTANT_SKELETON_SHOULDER_PAD = ITEMS.registerSimpleItem("mutant_skeleton_shoulder_pad");
+    public static final DeferredItem<Item> MUTANT_SKELETON_SKULL = ITEMS.registerSimpleItem("mutant_skeleton_skull");
+    public static final DeferredItem<HulkHammerItem> HULK_HAMMER = ITEMS.register("hulk_hammer", () -> new HulkHammerItem(
+        new Item.Properties().durability(64).rarity(Rarity.UNCOMMON).attributes(HulkHammerItem.attributes())
+            .component(DataComponents.TOOL, HulkHammerItem.tool())));
     public static final DeferredHolder<CreativeModeTab, CreativeModeTab> TAB = TABS.register("main", () -> CreativeModeTab.builder()
         .title(Component.translatable("itemGroup." + ID)).icon(() -> KEY.get().getDefaultInstance())
         .displayItems((p, output) -> {
             output.accept(KEY.get()); output.accept(EGG.get()); output.accept(CORE.get());
             output.accept(CLOUD_TALISMAN.get()); output.accept(YANG_JIAN_EGG.get()); output.accept(DIVINE_SIGIL.get());
             output.accept(EVERBLOSSOM_BRANCH.get()); output.accept(DIVINE_DRAGON_EGG.get()); output.accept(DIVINE_DRAGON_TEARS.get());
+            output.accept(CHALLENGE_LETTER.get()); output.accept(LAN_BROADCAST.get()); output.accept(DEBUG_PROJECTILE_STICK.get());
+            output.accept(MUTANT_ZOMBIE_EGG.get()); output.accept(MUTANT_SKELETON_EGG.get());
+            output.accept(STEVE_SPAWN_EGG.get());
         }).build());
 
     public MyriadCalamity(IEventBus bus, ModContainer modContainer) {
         ENTITIES.register(bus);
         SOUND_EVENTS.register(bus);
+        MutantRegistry.register(bus);
         EFFECTS.register(bus);
         modContainer.registerConfig(ModConfig.Type.COMMON, MyriadConfig.SPEC);
         BLOCKS.register(bus);
@@ -157,6 +268,17 @@ public final class MyriadCalamity {
         ITEMS.register(bus);
         TABS.register(bus);
         bus.addListener(MyriadCalamity::attributes);
+        bus.addListener(MyriadCalamity::registerPayloads);
+    }
+
+    private static void registerPayloads(RegisterPayloadHandlersEvent event) {
+        event.registrar("1")
+            .playToClient(PixelFxPayload.TYPE, PixelFxPayload.STREAM_CODEC,
+                (payload, context) -> context.enqueueWork(() -> PixelFx.handleClient(payload)))
+            .playToServer(DebugStickAdjustPayload.TYPE, DebugStickAdjustPayload.STREAM_CODEC, (payload, context) ->
+                context.enqueueWork(() -> {
+                    if (context.player() instanceof ServerPlayer player) DebugProjectileStickItem.cycleSpeed(player);
+                }));
     }
     private static void attributes(EntityAttributeCreationEvent event) {
         event.put(DANCER.get(), CogworkDancer.attributes().build());
@@ -164,6 +286,12 @@ public final class MyriadCalamity {
         event.put(CELESTIAL_HOUND.get(), CelestialHound.attributes().build());
         event.put(DIVINE_DRAGON.get(), DivineDragon.attributes().build());
         event.put(DIVINE_DRAGON_PART.get(), DivineDragon.DragonPart.attributes().build());
+        event.put(ZOMBOSS.get(), Zomboss.attributes().build());
+        event.put(ZOMBOSS_PART.get(), Zomboss.Part.attributes().build());
+        event.put(ZOMBOSS_TOMBSTONE.get(), ZombossTombstone.attributes().build());
+        event.put(MUTANT_ZOMBIE.get(), MutantZombie.registerAttributes().build());
+        event.put(MUTANT_SKELETON.get(), MutantSkeleton.registerAttributes().build());
+        event.put(STEVE.get(), SteveBoss.attributes().build());
     }
     private static DeferredHolder<SoundEvent, SoundEvent> music(String path) {
         return SOUND_EVENTS.register(path, () -> SoundEvent.createVariableRangeEvent(id(path)));

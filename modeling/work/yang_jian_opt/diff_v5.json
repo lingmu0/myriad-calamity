@@ -1,0 +1,178 @@
+{
+  "comparison_inputs_valid": true,
+  "all_pixel_identical": false,
+  "background": [
+    32,
+    39,
+    49
+  ],
+  "samples": [
+    {
+      "name": "01_front.png",
+      "size": [
+        512,
+        512
+      ],
+      "changed_pixels": 3566,
+      "changed_bbox": [
+        137,
+        130,
+        314,
+        474
+      ],
+      "mean_absolute_rgba_error_0_255": 0.06939411163330078,
+      "max_channel_error": 171,
+      "foreground_pixels": 46066,
+      "foreground_mean_absolute_rgba_error_0_255": 0.3948953675161724,
+      "changed_fraction_foreground": 0.07741067164503104,
+      "pixel_identical": false
+    },
+    {
+      "name": "02_three_quarter.png",
+      "size": [
+        512,
+        512
+      ],
+      "changed_pixels": 3709,
+      "changed_bbox": [
+        129,
+        116,
+        320,
+        479
+      ],
+      "mean_absolute_rgba_error_0_255": 0.09002399444580078,
+      "max_channel_error": 160,
+      "foreground_pixels": 46216,
+      "foreground_mean_absolute_rgba_error_0_255": 0.5106294356932664,
+      "changed_fraction_foreground": 0.08025359182966937,
+      "pixel_identical": false
+    },
+    {
+      "name": "03_right_side.png",
+      "size": [
+        512,
+        512
+      ],
+      "changed_pixels": 3883,
+      "changed_bbox": [
+        192,
+        117,
+        319,
+        474
+      ],
+      "mean_absolute_rgba_error_0_255": 0.07398605346679688,
+      "max_channel_error": 160,
+      "foreground_pixels": 30312,
+      "foreground_mean_absolute_rgba_error_0_255": 0.6398456057007126,
+      "changed_fraction_foreground": 0.12810108207970441,
+      "pixel_identical": false
+    },
+    {
+      "name": "04_left_side.png",
+      "size": [
+        512,
+        512
+      ],
+      "changed_pixels": 3737,
+      "changed_bbox": [
+        193,
+        119,
+        320,
+        474
+      ],
+      "mean_absolute_rgba_error_0_255": 0.070220947265625,
+      "max_channel_error": 165,
+      "foreground_pixels": 30312,
+      "foreground_mean_absolute_rgba_error_0_255": 0.6072842438638163,
+      "changed_fraction_foreground": 0.12328450778569544,
+      "pixel_identical": false
+    },
+    {
+      "name": "05_back.png",
+      "size": [
+        512,
+        512
+      ],
+      "changed_pixels": 6279,
+      "changed_bbox": [
+        156,
+        120,
+        338,
+        474
+      ],
+      "mean_absolute_rgba_error_0_255": 0.09081459045410156,
+      "max_channel_error": 122,
+      "foreground_pixels": 46224,
+      "foreground_mean_absolute_rgba_error_0_255": 0.5150246625129802,
+      "changed_fraction_foreground": 0.13583852544132918,
+      "pixel_identical": false
+    },
+    {
+      "name": "06_back_three_quarter.png",
+      "size": [
+        512,
+        512
+      ],
+      "changed_pixels": 6218,
+      "changed_bbox": [
+        171,
+        121,
+        364,
+        478
+      ],
+      "mean_absolute_rgba_error_0_255": 0.10649967193603516,
+      "max_channel_error": 168,
+      "foreground_pixels": 46197,
+      "foreground_mean_absolute_rgba_error_0_255": 0.6043303677727991,
+      "changed_fraction_foreground": 0.1345974846851527,
+      "pixel_identical": false
+    },
+    {
+      "name": "07_face_chest_closeup.png",
+      "size": [
+        512,
+        512
+      ],
+      "changed_pixels": 8078,
+      "changed_bbox": [
+        0,
+        60,
+        475,
+        512
+      ],
+      "mean_absolute_rgba_error_0_255": 0.17924976348876953,
+      "max_channel_error": 161,
+      "foreground_pixels": 155455,
+      "foreground_mean_absolute_rgba_error_0_255": 0.3022691454118555,
+      "changed_fraction_foreground": 0.05196359074973465,
+      "pixel_identical": false
+    },
+    {
+      "name": "08_weapon_closeup.png",
+      "size": [
+        512,
+        512
+      ],
+      "changed_pixels": 3879,
+      "changed_bbox": [
+        39,
+        166,
+        252,
+        512
+      ],
+      "mean_absolute_rgba_error_0_255": 0.07987213134765625,
+      "max_channel_error": 159,
+      "foreground_pixels": 53941,
+      "foreground_mean_absolute_rgba_error_0_255": 0.3881648467770342,
+      "changed_fraction_foreground": 0.0719119037466862,
+      "pixel_identical": false
+    }
+  ],
+  "errors": [],
+  "limitations": [
+    "No perceptual acceptance inferred from small average errors",
+    "Only provided PNGs checked; full frame/view coverage must be documented",
+    "Camera, lights, viewport, frame time and renderer settings must match",
+    "Transparent hidden RGB differences are included in strict RGBA comparison"
+  ]
+}

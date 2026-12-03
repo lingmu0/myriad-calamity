@@ -42,7 +42,9 @@ def is_glow_element(name, face_name):
         if name.startswith('sword_grip_') or name.startswith('sword_pommel_collar') or name.startswith('sword_collar_ring'):
             return False
         return True
-    if name.startswith('head_eye_iris_') and face_name in ('east', 'west', 'north'):
+    if name == 'head_eye_iris_l' and face_name == 'west':
+        return True
+    if name == 'head_eye_iris_r' and face_name == 'east':
         return True
     return False
 

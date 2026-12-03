@@ -45,7 +45,7 @@ final class YangJianStorm {
     }
 
     static void render(ClientLevel level, float partial, Vec3 camera, boolean suppressFlash,
-                       VertexConsumer vertices, Matrix4f pose) {
+                       VertexConsumer vertices, VertexConsumer lightningVertices, Matrix4f pose) {
         Vec3 platform = Vec3.atBottomCenterOf(CloudArena.CENTER.above()).subtract(camera);
         if (platform.horizontalDistanceSqr() > 75 * 75 || Math.abs(platform.y) > 60) return;
         double amount = Mth.lerp(partial, previousCoverage, coverage);
@@ -59,8 +59,8 @@ final class YangJianStorm {
         haze(vertices, pose, platform, amount, severity, blueGlow + redGlow);
         clouds(vertices, pose, platform, time, amount, severity, blue, crimson, blueGlow, redGlow, 1);
         clouds(vertices, pose, platform, time, amount, severity, blue, crimson, blueGlow, redGlow, 0);
-        if (blue.light() * blueAmount > 0) lightning(vertices, pose, platform, blue, false, blueAmount);
-        if (crimson.light() * redAmount > 0) lightning(vertices, pose, platform, crimson, true, redAmount);
+        if (blue.light() * blueAmount > 0) lightning(lightningVertices, pose, platform, blue, false, blueAmount);
+        if (crimson.light() * redAmount > 0) lightning(lightningVertices, pose, platform, crimson, true, redAmount);
     }
 
     private static void clouds(VertexConsumer v, Matrix4f pose, Vec3 center, double time, double amount,
@@ -103,7 +103,9 @@ final class YangJianStorm {
     private static void haze(VertexConsumer v, Matrix4f pose, Vec3 center, double amount, double severity, double glow) {
         int color = mix(mix(0x51596A, 0x432839, severity), 0xB07991, glow * .16);
         int bottom = YangJianVisuals.tint(color, 0);
-        int middle = YangJianVisuals.tint(color, amount * (.57 + severity * .20));
+        double alpha = amount * (.57 + severity * .20);
+        if (ShaderPackSupport.pass() == ShaderPackSupport.Pass.COLOR) alpha *= .38;
+        int middle = YangJianVisuals.tint(color, alpha);
         for (int i = 0; i < 48; i++) {
             double a = i * Math.PI / 24, b = (i + 1) * Math.PI / 24;
             Vec3 first = YangJianVisuals.radial(center, a, 93), second = YangJianVisuals.radial(center, b, 93);

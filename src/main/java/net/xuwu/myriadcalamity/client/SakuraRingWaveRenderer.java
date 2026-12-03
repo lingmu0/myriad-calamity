@@ -19,6 +19,7 @@ public final class SakuraRingWaveRenderer extends EntityRenderer<SakuraRingWave>
 
     @Override
     public void render(SakuraRingWave wave, float yaw, float partial, PoseStack pose, MultiBufferSource buffers, int light) {
+        if (ShaderPackSupport.pass() == ShaderPackSupport.Pass.SHADOW) return;
         float life = wave.lifeProgress(partial);
         double fade = life > 0.80F ? Math.max(0.0, 1.0 - (life - 0.80F) / 0.20F) : Math.min(1.0, life * 14.0);
         if (fade <= 0.01) return;

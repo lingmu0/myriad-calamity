@@ -109,8 +109,12 @@ public final class DivineDragonModel extends EntityModel<DivineDragon> {
             sampled.put(b.name, clip.sample(b.name, time));
         }
 
-        // Generous weighty smoothstep transition back into Idle (0.80s), with stable "0:idle" key so pre-fight never twitches!
-        float blend = boss.isDissolving() ? 10.0F : (action == DivineDragon.IDLE ? 16.0F : 6.0F);
+        float blend = switch (boss.isDissolving() ? DivineDragon.DEATH_DISSOLVE : action) {
+            case DivineDragon.IDLE -> 16.0F;
+            case DivineDragon.STAGGER_COLLAPSE -> 8.0F;
+            case DivineDragon.DEATH_DISSOLVE -> 10.0F;
+            default -> DivineDragon.ATTACK_BLEND_TICKS;
+        };
         String clipKey = (action == DivineDragon.IDLE && !boss.isDissolving())
             ? "0:idle"
             : (action + ":" + clipName + ":" + boss.actionStartTick());
