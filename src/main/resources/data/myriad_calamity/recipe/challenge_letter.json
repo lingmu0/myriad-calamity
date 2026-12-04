@@ -1,0 +1,14 @@
+{
+  "type": "minecraft:crafting_shapeless",
+  "category": "misc",
+  "ingredients": [
+    "minecraft:paper",
+    "minecraft:rotten_flesh",
+    "minecraft:bone",
+    "minecraft:copper_ingot"
+  ],
+  "result": {
+    "id": "myriad_calamity:challenge_letter",
+    "count": 1
+  }
+}

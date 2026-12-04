@@ -24,14 +24,16 @@ public final class DivineThunderHazardRenderer extends CombatEntityRenderer<Divi
         int windup = hazard.windup();
         if (age < 0 || age >= windup + hazard.duration()) return;
 
-        VertexConsumer v = buffers.quads();
         Matrix4f mat = pose.last().pose();
         Vec3 center = Vec3.ZERO;
 
         if (hazard.isWarning(partial)) {
+            VertexConsumer v = buffers.quads();
             float charge = Mth.clamp(age / Math.max(1, windup), 0.0F, 1.0F);
             DivineDragonVfx.sacredThunderSeal(v, mat, center, hazard.radius(), charge, age, hazard.isLocked());
         } else {
+            VertexConsumer v = ShaderPackSupport.active()
+                ? CombatEffectRenderLayer.additive(buffers) : buffers.quads();
             float landed = age - windup;
             YangJianLightningEffects.strike(v, mat, center, BOLT_HEIGHT,
                 Math.min(3.6, hazard.radius() * 0.98), hazard.isLocked() ? 0.44 : 0.34,

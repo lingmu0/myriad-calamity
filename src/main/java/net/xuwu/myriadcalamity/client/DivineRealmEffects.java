@@ -7,6 +7,7 @@ import org.joml.Matrix4f;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.core.particles.ParticleTypes;
+import net.minecraft.util.LightCoordsUtil;
 import net.minecraft.util.Mth;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.level.Level;
@@ -58,13 +59,14 @@ public final class DivineRealmEffects {
             float age = intro.actionAge((float) event.getPartialTick());
             float mist = DivineDragonMath.introMistDensity(age);
             float flash = DivineDragonMath.introSkyFlash(age);
-            // Moody silver-slate swirling mist tinted bright blue-white on every sky lightning flash
-            r = Mth.lerp(mist, r, 0.28F);
-            g = Mth.lerp(mist, g, 0.34F);
-            b = Mth.lerp(mist, b, 0.44F);
-            r = Mth.lerp(flash, r, 0.96F);
-            g = Mth.lerp(flash, g, 0.98F);
-            b = Mth.lerp(flash, b, 1.00F);
+            boolean shader = ShaderPackSupport.active();
+            r = Mth.lerp(mist, r, shader ? 0.20F : 0.28F);
+            g = Mth.lerp(mist, g, shader ? 0.25F : 0.34F);
+            b = Mth.lerp(mist, b, shader ? 0.34F : 0.44F);
+            float flashBlend = shader ? flash * 0.40F : flash;
+            r = Mth.lerp(flashBlend, r, shader ? 0.58F : 0.96F);
+            g = Mth.lerp(flashBlend, g, shader ? 0.65F : 0.98F);
+            b = Mth.lerp(flashBlend, b, shader ? 0.74F : 1.00F);
         }
 
         event.setRed(r);
@@ -123,8 +125,14 @@ public final class DivineRealmEffects {
         float flash = DivineDragonMath.introSkyFlash(age);
         Vec3 floorCenter = new Vec3(0.5, 129.0, 0.5).subtract(event.getCamera().position());
         CombatGeometry geometry = new CombatGeometry();
-        DivineDragonVfx.introStormAndMegaBolt(geometry.quads(), new Matrix4f(),
-            floorCenter, age, mist, flash, intro.getId() + 313);
+        Matrix4f pose = new Matrix4f();
+        int seed = intro.getId() + 313;
+        DivineDragonVfx.introStormMist(
+            CombatEffectRenderLayer.translucent(geometry, LightCoordsUtil.pack(0, 15)),
+            pose, floorCenter, age, mist, flash, seed);
+        DivineDragonVfx.introStormBolts(
+            CombatEffectRenderLayer.emissive(geometry),
+            pose, floorCenter, age, mist, flash, seed);
         event.getRenderState().setRenderData(INTRO_STORM, geometry);
     }
 
@@ -161,6 +169,7 @@ public final class DivineRealmEffects {
         if (!DivineArena.inDivineRealm(minecraft.level)) return;
 
         DivineDragon intro = findIntroDragon(minecraft.level);
+        boolean shaderIntro = intro != null && ShaderPackSupport.active();
         var random = minecraft.level.getRandom();
         if (intro != null) {
             // Keep thunderstorm rain/sky immediately synchronized from frame 1 on entering the dimension
@@ -168,24 +177,26 @@ public final class DivineRealmEffects {
             float age = intro.actionAge(0.0F);
             float mist = DivineDragonMath.introMistDensity(age);
             if (mist > 0.05F) {
-                int mistCount = Math.max(2, (int) (14 * mist));
+                int mistCount = Math.max(2, (int) ((shaderIntro ? 11 : 14) * mist));
                 for (int i = 0; i < mistCount; i++) {
                     double angle = random.nextDouble() * Math.PI * 2.0;
                     double radius = 10.0 + random.nextDouble() * 44.0;
                     double sx = -Math.sin(angle) * 0.14;
                     double sz = Math.cos(angle) * 0.14;
-                    minecraft.level.addParticle(i % 3 == 0 ? ParticleTypes.CAMPFIRE_COSY_SMOKE : ParticleTypes.CLOUD,
+                    boolean smoke = shaderIntro ? i % 3 != 2 : i % 3 == 0;
+                    minecraft.level.addParticle(smoke ? ParticleTypes.CAMPFIRE_COSY_SMOKE : ParticleTypes.CLOUD,
                         0.5 + Math.cos(angle) * radius,
                         128.5 + random.nextDouble() * 28.0,
                         0.5 + Math.sin(angle) * radius,
                         sx, 0.015 + random.nextDouble() * 0.03, sz);
                 }
                 // Swirling mist drifting right around the player's vantage point
-                for (int i = 0; i < 6; i++) {
+                for (int i = 0; i < (shaderIntro ? 4 : 6); i++) {
                     double px = minecraft.player.getX() + (random.nextDouble() - 0.5) * 34.0;
                     double py = 128.6 + random.nextDouble() * 11.0;
                     double pz = minecraft.player.getZ() + (random.nextDouble() - 0.5) * 34.0;
-                    minecraft.level.addParticle(ParticleTypes.CLOUD, px, py, pz, 0.11, 0.012, -0.05);
+                    minecraft.level.addParticle(shaderIntro && i % 3 != 2 ? ParticleTypes.CAMPFIRE_COSY_SMOKE : ParticleTypes.CLOUD,
+                        px, py, pz, 0.11, 0.012, -0.05);
                 }
                 // Crackling gathering sparks around the ancient Sakura Tree crown right before the colossal bolt
                 if (age >= 58.0F && age < DivineDragonMath.INTRO_MEGA_BOLT_TICK) {
@@ -208,7 +219,7 @@ public final class DivineRealmEffects {
         for (int i = 0; i < 6; i++) {
             double angle = random.nextDouble() * Math.PI * 2.0;
             double radius = 82.0 + random.nextDouble() * 22.0;
-            minecraft.level.addParticle(ParticleTypes.CLOUD,
+            minecraft.level.addParticle(shaderIntro && i % 3 != 2 ? ParticleTypes.CAMPFIRE_COSY_SMOKE : ParticleTypes.CLOUD,
                 0.5 + Math.cos(angle) * radius,
                 125.0 + random.nextDouble() * 4.5,
                 0.5 + Math.sin(angle) * radius,

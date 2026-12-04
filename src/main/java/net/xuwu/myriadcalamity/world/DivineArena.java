@@ -88,8 +88,9 @@ public final class DivineArena {
             returnHome(player, data);
             return;
         }
-        if (data.returns.containsKey(player.getUUID())) {
-            returnHome(player, data);
+        if (data.returns.remove(player.getUUID()) != null) data.setDirty();
+        if (CloudArena.inCloudRealm(player.level()) || ZombossArena.inRealm(player.level())) {
+            message(player, "divine_stand_safely");
             return;
         }
         if (data.owner != null) {
@@ -111,6 +112,7 @@ public final class DivineArena {
         }
         refreshTicket(arena);
         buildOnce(arena, data);
+        preloadArenaChunks(arena);
         data.returns.put(player.getUUID(), new DivineArenaData.ReturnPoint(
             player.level().dimension().identifier().toString(),
             player.getX(), player.getY(), player.getZ(), player.getYRot(), player.getXRot()));
@@ -127,7 +129,11 @@ public final class DivineArena {
             boss.setArena(CENTER, player.getUUID());
             boss.prepareForArena(PREPARATION);
             data.boss = boss.getUUID();
-            if (!arena.addFreshEntity(boss)) boss = null;
+            if (arena.addFreshEntity(boss)) {
+                data.activeBoss = boss;
+            } else {
+                boss = null;
+            }
         }
         if (boss == null) {
             release(arena, data);
@@ -450,17 +456,25 @@ public final class DivineArena {
             if (arena.getDifficulty() == Difficulty.PEACEFUL) {
                 message(owner, "divine_peaceful");
                 release(arena, data);
-            } else if (data.boss != null) {
-                Entity entity = arena.getEntity(data.boss);
-                if (entity instanceof DivineDragon boss && boss.isDissolveComplete()) {
+            } else {
+                Entity entity = data.boss == null ? null : arena.getEntity(data.boss);
+                DivineDragon registeredBoss = entity instanceof DivineDragon found ? found : null;
+                DivineDragon activeBoss = data.activeBoss;
+                if (activeBoss != null && !activeBoss.getUUID().equals(data.boss)) activeBoss = null;
+                DivineDragon boss = registeredBoss != null ? registeredBoss : activeBoss;
+                if (boss != null && boss.isDissolveComplete()) {
                     data.fighting = false;
                     data.pendingRewards.add(owner.getUUID());
                     data.setDirty();
                     boss.discard();
                     message(owner, "divine_complete");
-                } else if (!(entity instanceof DivineDragon boss) || (!boss.isAlive() && !boss.isDissolving())) {
+                } else if (DivineArenaData.isMissingBossInterrupted(registeredBoss != null,
+                        activeBoss != null && !activeBoss.isRemoved() && (activeBoss.isAlive() || activeBoss.isDissolving()),
+                        now - data.createdAt) || (boss != null && (boss.isRemoved() || (!boss.isAlive() && !boss.isDissolving())))) {
                     message(owner, "divine_interrupted");
                     release(arena, data);
+                } else if (boss == null) {
+                    refreshTicket(arena);
                 } else {
                     weather = boss.weather();
                 }
@@ -472,7 +486,12 @@ public final class DivineArena {
             if (now % 20 == 0) deliverReward(player, data);
             boolean isOwner = player.getUUID().equals(data.owner);
             if (data.returns.containsKey(player.getUUID()) && !isOwner && player.isAlive()) {
-                returnHome(player, data);
+                if (inDivineRealm(player.level())) {
+                    returnHome(player, data);
+                } else {
+                    data.returns.remove(player.getUUID());
+                    data.setDirty();
+                }
             } else if (inDivineRealm(player.level()) && !player.isSpectator()) {
                 if (!isOwner) {
                     returnHome(player, data);
@@ -487,6 +506,14 @@ public final class DivineArena {
                     message(player, "divine_boundary");
                 }
                 if (!data.fighting && now % 60 == 0) message(player, "divine_return_ready");
+            }
+        }
+    }
+
+    private static void preloadArenaChunks(ServerLevel arena) {
+        for (int cx = -1; cx <= 1; cx++) {
+            for (int cz = -1; cz <= 5; cz++) {
+                arena.getChunk(cx, cz);
             }
         }
     }
@@ -524,7 +551,11 @@ public final class DivineArena {
     private static void release(ServerLevel arena, DivineArenaData data) {
         if (data.boss != null) {
             Entity boss = arena.getEntity(data.boss);
-            if (boss instanceof DivineDragon) boss.discard();
+            if (boss instanceof DivineDragon) {
+                boss.discard();
+            } else if (data.activeBoss != null && data.boss.equals(data.activeBoss.getUUID())) {
+                data.activeBoss.discard();
+            }
         }
         if (data.owner != null) {
             ServerPlayer owner = arena.getServer().getPlayerList().getPlayer(data.owner);
@@ -532,6 +563,7 @@ public final class DivineArena {
         }
         data.owner = null;
         data.boss = null;
+        data.activeBoss = null;
         data.fighting = false;
         data.setDirty();
         arena.getChunkSource().removeTicketWithRadius(TicketType.PORTAL, ChunkPos.containing(CENTER), TICKET_DISTANCE);
@@ -610,7 +642,7 @@ public final class DivineArena {
 
     @SubscribeEvent
     public static void exitInteraction(PlayerInteractEvent.RightClickBlock event) {
-        if (!inDivineRealm(event.getLevel())) return;
+        if (!inDivineRealm(event.getLevel()) || event.getItemStack().is(MyriadCalamity.DEBUG_PROJECTILE_STICK.get())) return;
         event.setCanceled(true);
         event.setCancellationResult(InteractionResult.SUCCESS);
         if (event.getEntity() instanceof ServerPlayer player && event.getPos().equals(EXIT)) {

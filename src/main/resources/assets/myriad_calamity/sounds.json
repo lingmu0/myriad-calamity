@@ -149,5 +149,230 @@
       "myriad_calamity:entity/divine_dragon/hurt_1",
       "myriad_calamity:entity/divine_dragon/hurt_2"
     ]
+  },
+  "entity.mutant_skeleton.ambient": {
+    "sounds": [
+      {
+        "name": "minecraft:entity.wither_skeleton.ambient",
+        "type": "event",
+        "pitch": 0.72,
+        "volume": 1.1
+      }
+    ],
+    "subtitle": "subtitles.myriad_calamity.mutant_skeleton.ambient"
+  },
+  "entity.mutant_skeleton.death": {
+    "sounds": [
+      {
+        "name": "minecraft:entity.wither_skeleton.death",
+        "type": "event",
+        "pitch": 0.65,
+        "volume": 1.2
+      }
+    ],
+    "subtitle": "subtitles.myriad_calamity.mutant_skeleton.death"
+  },
+  "entity.mutant_skeleton.hurt": {
+    "sounds": [
+      {
+        "name": "minecraft:entity.wither_skeleton.hurt",
+        "type": "event",
+        "pitch": 0.75,
+        "volume": 1.1
+      }
+    ],
+    "subtitle": "subtitles.myriad_calamity.mutant_skeleton.hurt"
+  },
+  "entity.mutant_skeleton.step": {
+    "sounds": [
+      {
+        "name": "minecraft:entity.wither_skeleton.step",
+        "type": "event",
+        "pitch": 0.7,
+        "volume": 1.0
+      }
+    ],
+    "subtitle": "subtitles.myriad_calamity.mutant_skeleton.step"
+  },
+  "entity.mutant_zombie.ambient": {
+    "sounds": [
+      {
+        "name": "minecraft:entity.zombie.ambient",
+        "type": "event",
+        "pitch": 0.58,
+        "volume": 1.2
+      }
+    ],
+    "subtitle": "subtitles.myriad_calamity.mutant_zombie.ambient"
+  },
+  "entity.mutant_zombie.attack": {
+    "sounds": [
+      {
+        "name": "minecraft:entity.iron_golem.attack",
+        "type": "event",
+        "pitch": 0.68,
+        "volume": 1.2
+      }
+    ],
+    "subtitle": "subtitles.myriad_calamity.mutant_zombie.attack"
+  },
+  "entity.mutant_zombie.death": {
+    "sounds": [
+      {
+        "name": "minecraft:entity.ravager.death",
+        "type": "event",
+        "pitch": 0.72,
+        "volume": 1.2
+      }
+    ],
+    "subtitle": "subtitles.myriad_calamity.mutant_zombie.death"
+  },
+  "entity.mutant_zombie.grunt": {
+    "sounds": [
+      {
+        "name": "minecraft:entity.hoglin.angry",
+        "type": "event",
+        "pitch": 0.62,
+        "volume": 1.1
+      }
+    ],
+    "subtitle": "subtitles.myriad_calamity.mutant_zombie.grunt"
+  },
+  "entity.mutant_zombie.hurt": {
+    "sounds": [
+      {
+        "name": "minecraft:entity.ravager.hurt",
+        "type": "event",
+        "pitch": 0.72,
+        "volume": 1.1
+      }
+    ],
+    "subtitle": "subtitles.myriad_calamity.mutant_zombie.hurt"
+  },
+  "entity.mutant_zombie.roar": {
+    "sounds": [
+      {
+        "name": "minecraft:entity.ravager.roar",
+        "type": "event",
+        "pitch": 0.65,
+        "volume": 1.3,
+        "attenuation_distance": 32,
+        "weight": 2
+      },
+      {
+        "name": "minecraft:entity.ender_dragon.growl",
+        "type": "event",
+        "pitch": 0.7,
+        "volume": 1.0,
+        "attenuation_distance": 32
+      }
+    ],
+    "subtitle": "subtitles.myriad_calamity.mutant_zombie.roar"
+  },
+  "music.zomboss_battle": {
+    "sounds": [
+      {
+        "name": "myriad_calamity:music/zomboss_battle",
+        "stream": true
+      }
+    ]
+  },
+  "entity.zomboss.step": {
+    "subtitle": "subtitles.myriad_calamity.zomboss.step",
+    "sounds": [
+      { "name": "myriad_calamity:entity/zomboss/step_1", "attenuation_distance": 48 },
+      { "name": "myriad_calamity:entity/zomboss/step_2", "attenuation_distance": 48 }
+    ]
+  },
+  "entity.zomboss.stomp": {
+    "subtitle": "subtitles.myriad_calamity.zomboss.stomp",
+    "sounds": [
+      { "name": "myriad_calamity:entity/zomboss/stomp_1", "attenuation_distance": 48 },
+      { "name": "myriad_calamity:entity/zomboss/stomp_2", "attenuation_distance": 48 }
+    ]
+  },
+  "entity.zomboss.head_emerge": {
+    "subtitle": "subtitles.myriad_calamity.zomboss.head_emerge",
+    "sounds": [
+      "myriad_calamity:entity/zomboss/head_emerge"
+    ]
+  },
+  "entity.zomboss.head_retract": {
+    "subtitle": "subtitles.myriad_calamity.zomboss.head_retract",
+    "sounds": [
+      "myriad_calamity:entity/zomboss/head_retract"
+    ]
+  },
+  "entity.zomboss.laugh": {
+    "subtitle": "subtitles.myriad_calamity.zomboss.laugh",
+    "sounds": [
+      "myriad_calamity:entity/zomboss/laugh"
+    ]
+  },
+  "entity.zomboss.rv_throw": {
+    "subtitle": "subtitles.myriad_calamity.zomboss.rv_throw",
+    "sounds": [
+      "myriad_calamity:entity/zomboss/rv_throw"
+    ]
+  },
+  "entity.zomboss.rv_crash": {
+    "subtitle": "subtitles.myriad_calamity.zomboss.rv_crash",
+    "sounds": [
+      "myriad_calamity:entity/zomboss/rv_crash_1",
+      "myriad_calamity:entity/zomboss/rv_crash_2"
+    ]
+  },
+  "entity.zomboss.fireball": {
+    "subtitle": "subtitles.myriad_calamity.zomboss.fireball",
+    "sounds": [
+      "myriad_calamity:entity/zomboss/fireball_1",
+      "myriad_calamity:entity/zomboss/fireball_2"
+    ]
+  },
+  "entity.zomboss.iceball": {
+    "subtitle": "subtitles.myriad_calamity.zomboss.iceball",
+    "sounds": [
+      "myriad_calamity:entity/zomboss/iceball_1",
+      "myriad_calamity:entity/zomboss/iceball_2"
+    ]
+  },
+  "entity.zomboss.ball_bounce": {
+    "subtitle": "subtitles.myriad_calamity.zomboss.ball_bounce",
+    "sounds": [
+      "myriad_calamity:entity/zomboss/ball_bounce"
+    ]
+  },
+  "entity.zomboss.ball_counter": {
+    "subtitle": "subtitles.myriad_calamity.zomboss.ball_counter",
+    "sounds": [
+      "myriad_calamity:entity/zomboss/ball_counter"
+    ]
+  },
+  "entity.zomboss.summon": {
+    "subtitle": "subtitles.myriad_calamity.zomboss.summon",
+    "sounds": [
+      "myriad_calamity:entity/zomboss/summon_1",
+      "myriad_calamity:entity/zomboss/summon_2"
+    ]
+  },
+  "entity.zomboss.tombstone": {
+    "subtitle": "subtitles.myriad_calamity.zomboss.tombstone",
+    "sounds": [
+      "myriad_calamity:entity/zomboss/tombstone_1",
+      "myriad_calamity:entity/zomboss/tombstone_2"
+    ]
+  },
+  "entity.zomboss.hurt": {
+    "subtitle": "subtitles.myriad_calamity.zomboss.hurt",
+    "sounds": [
+      "myriad_calamity:entity/zomboss/hurt_1",
+      "myriad_calamity:entity/zomboss/hurt_2"
+    ]
+  },
+  "entity.zomboss.defeat": {
+    "subtitle": "subtitles.myriad_calamity.zomboss.defeat",
+    "sounds": [
+      "myriad_calamity:entity/zomboss/defeat"
+    ]
   }
 }

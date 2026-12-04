@@ -15,7 +15,9 @@ import net.xuwu.myriadcalamity.MyriadCalamity;
 import net.xuwu.myriadcalamity.entity.DivineDragon;
 import net.xuwu.myriadcalamity.entity.DivineDragonHitboxes;
 import net.xuwu.myriadcalamity.entity.DivineDragonMath;
+import net.xuwu.myriadcalamity.world.DivineArena;
 import org.joml.Matrix4f;
+import org.joml.Matrix4fc;
 
 /**
  * Renderer for the 2.25x Sekiro Divine Dragon:
@@ -28,6 +30,7 @@ public final class DivineDragonRenderer extends RiggedBossRenderer<DivineDragon>
     public static final float MODEL_SCALE = 2.25F;
     public static final Identifier TEXTURE = MyriadCalamity.id("textures/entity/divine_dragon.png");
     private final DivineDragonModel rig;
+    private final GroundProbe groundProbe = new GroundProbe();
 
     public DivineDragonRenderer(EntityRendererProvider.Context context) {
         super(context, 0.0F);
@@ -59,17 +62,26 @@ public final class DivineDragonRenderer extends RiggedBossRenderer<DivineDragon>
             return;
         }
         state.bodyRot = Mth.rotLerp(partial, boss.yBodyRotO, boss.yBodyRot);
+        int act = boss.action();
+        boolean arena = boss.isArenaBoss() || boss.level().dimension().equals(DivineArena.LEVEL);
         boolean dissolving = boss.isDissolving();
         if (dissolving) state.meshType = RenderTypes.entityTranslucent(TEXTURE);
         rig.setupAnim(boss, partial);
         var frame = rig.snapshot();
-        state.mesh = frame.body();
+        double lift = !arena && (act == DivineDragon.STAGGER_COLLAPSE || dissolving)
+            ? groundLift(state, frame) : 0.0;
+        state.mesh = lift > 0.0 ? lifted(frame.body(), lift, state.scale) : frame.body();
         if (!boss.isInvisible()) {
-            state.overlayMesh = new OverlayMesh(RenderTypes.entityTranslucentCullItemTarget(TEXTURE), frame.shell());
+            RiggedBossRenderer.Mesh shell = lift > 0.0 ? lifted(frame.shell(), lift, state.scale) : frame.shell();
+            state.overlayMesh = new OverlayMesh(RenderTypes.entityTranslucentCullItemTarget(TEXTURE),
+                (p, vc, l, o, t) -> {
+                    if (ShaderPackSupport.pass() == ShaderPackSupport.Pass.SHADOW) return;
+                    shell.draw(p, vc, l, o, t);
+                });
         }
         if (!dissolving) {
             state.effects = new CombatGeometry();
-            collect(boss, partial, new PoseStack(), state.effects);
+            collect(boss, partial, new PoseStack(), state.effects, arena, lift);
         }
     }
 
@@ -77,10 +89,71 @@ public final class DivineDragonRenderer extends RiggedBossRenderer<DivineDragon>
         if (state.mesh != null) super.submit(state, pose, collector, camera);
     }
 
-    private static void collect(DivineDragon boss, float partial, PoseStack pose, CombatGeometry buffers) {
+    private static RiggedBossRenderer.Mesh lifted(RiggedBossRenderer.Mesh mesh, double lift, float entityScale) {
+        double modelLift = -lift / Math.max(1.0E-4F, entityScale * MODEL_SCALE);
+        return (pose, vertices, light, overlay, tint) -> {
+            pose.pushPose();
+            pose.translate(0.0, modelLift, 0.0);
+            mesh.draw(pose, vertices, light, overlay, tint);
+            pose.popPose();
+        };
+    }
+
+    private double groundLift(State state, DivineDragonModel.Geometry frame) {
+        PoseStack probePose = new PoseStack();
+        float entityScale = state.scale;
+        probePose.scale(entityScale, entityScale, entityScale);
+        setupRotations(state, probePose, state.bodyRot, entityScale);
+        probePose.scale(-MODEL_SCALE, -MODEL_SCALE, MODEL_SCALE);
+        probePose.translate(0.0F, -1.501F, 0.0F);
+        groundProbe.lowestY = 0.001F;
+        frame.body().draw(probePose, groundProbe, 0, 0, 0xFFFFFFFF);
+        frame.shell().draw(probePose, groundProbe, 0, 0, 0xFFFFFFFF);
+        return Math.max(0.0, 0.001 - groundProbe.lowestY);
+    }
+
+    private static final class GroundProbe implements VertexConsumer {
+        private float lowestY;
+
+        @Override
+        public VertexConsumer addVertex(PoseStack.Pose pose, float x, float y, float z) {
+            return addVertex(pose.pose(), x, y, z);
+        }
+
+        @Override
+        public VertexConsumer addVertex(Matrix4fc matrix, float x, float y, float z) {
+            float height = matrix.m01() * x + matrix.m11() * y + matrix.m21() * z + matrix.m31();
+            lowestY = Math.min(lowestY, height);
+            return this;
+        }
+
+        @Override
+        public VertexConsumer addVertex(float x, float y, float z) {
+            lowestY = Math.min(lowestY, y);
+            return this;
+        }
+
+        @Override
+        public void addVertex(float x, float y, float z, int color, float u, float v, int overlay, int light,
+                              float nx, float ny, float nz) {
+            lowestY = Math.min(lowestY, y);
+        }
+
+        @Override public VertexConsumer setColor(int color) { return this; }
+        @Override public VertexConsumer setColor(int r, int g, int b, int a) { return this; }
+        @Override public VertexConsumer setUv(float u, float v) { return this; }
+        @Override public VertexConsumer setUv1(int u, int v) { return this; }
+        @Override public VertexConsumer setUv2(int u, int v) { return this; }
+        @Override public VertexConsumer setNormal(float x, float y, float z) { return this; }
+        @Override public VertexConsumer setNormal(PoseStack.Pose pose, float x, float y, float z) { return this; }
+        @Override public VertexConsumer setLineWidth(float width) { return this; }
+    }
+
+    private static void collect(DivineDragon boss, float partial, PoseStack pose, CombatGeometry buffers,
+                                boolean arena, double lift) {
         VertexConsumer v = buffers.quads();
         Matrix4f mat = pose.last().pose();
-        double floorOffset = boss.isArenaBoss() ? (129.05 - boss.getY()) : -21.0;
+        double floorOffset = arena ? (129.05 - boss.getY()) : -21.0;
 
         // 1. Sleek layered jade-white wind exclusion perimeter around the base
         int act = boss.action();
@@ -99,7 +172,7 @@ public final class DivineDragonRenderer extends RiggedBossRenderer<DivineDragon>
         float bodyRot = Mth.rotLerp(partial, boss.yBodyRotO, boss.yBodyRot);
 
         // 2. Live Seven-Branched Sword slash arc ribbon during sword-swing actions (makes wind blades visibly rip off the blade!)
-        if (boss.isSwordSlashAction(act) && actAge >= 8.0F) {
+        if (boss.isSwordSlashAction(act) && actAge > DivineDragon.ATTACK_BLEND_TICKS) {
             renderSwordSwingTrail(v, mat, boss, act, actAge, bodyRot);
         }
 
@@ -116,7 +189,11 @@ public final class DivineDragonRenderer extends RiggedBossRenderer<DivineDragon>
         // 5. Stagger Collapse sacred golden head weakpoint resonance ring
         if (act == DivineDragon.STAGGER_COLLAPSE) {
             double sPulse = 0.65 + 0.35 * Math.sin(actAge * 0.35);
-            Vec3 headRel = boss.headWorldOffset();
+            float time = DivineDragonMath.staggerAnimationSeconds(actAge);
+            double[] head = new double[3];
+            DivineDragonHitboxes.sampleWorld("stagger_collapse", time, DivineDragonHitboxes.HEAD,
+                0.0, lift, 0.0, bodyRot, head);
+            Vec3 headRel = new Vec3(head[0], head[1], head[2]);
             YangJianVisuals.ring(v, mat, headRel.add(0, -1.5, 0), 7.8, 0.28,
                 YangJianVisuals.tint(DivineDragonVfx.GOLD.core(), 0.65 * sPulse));
             DivineDragonVfx.drawPolygonRing(v, mat, headRel.add(0, -1.3, 0), 8.6, 6, actAge * 0.14, 0.16,
@@ -128,6 +205,8 @@ public final class DivineDragonRenderer extends RiggedBossRenderer<DivineDragon>
                                               int act, float actAge, float bodyRot) {
         String clip = DivineDragon.clipNameForAction(act);
         float nowSec = actAge / 20.0F;
+        // Baked anchors match the visible sword once the model has finished entering this clip.
+        float firstSec = Math.max(DivineDragon.ATTACK_BLEND_TICKS / 20.0F, nowSec - 0.34F);
         double[] tmpS = new double[3];
         double[] tmpC = new double[3];
         int samples = 9;
@@ -136,7 +215,7 @@ public final class DivineDragonRenderer extends RiggedBossRenderer<DivineDragon>
         double totalTravel = 0.0;
         Vec3 prev = null;
         for (int i = 0; i < samples; i++) {
-            float tSec = Math.max(0.0F, nowSec - 0.34F * (1.0F - (float) i / (samples - 1)));
+            float tSec = Mth.lerp((float) i / (samples - 1), firstSec, nowSec);
             DivineDragonHitboxes.sampleWorld(clip, tSec, DivineDragonHitboxes.SWORD, 0, 0, 0, bodyRot, tmpS);
             DivineDragonHitboxes.sampleWorld(clip, tSec, DivineDragonHitboxes.CHEST, 0, 0, 0, bodyRot, tmpC);
             Vec3 sw = new Vec3(tmpS[0], tmpS[1], tmpS[2]);

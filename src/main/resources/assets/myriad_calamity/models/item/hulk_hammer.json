@@ -1,0 +1,6 @@
+{
+  "parent": "minecraft:item/handheld",
+  "textures": {
+    "layer0": "myriad_calamity:item/hulk_hammer"
+  }
+}

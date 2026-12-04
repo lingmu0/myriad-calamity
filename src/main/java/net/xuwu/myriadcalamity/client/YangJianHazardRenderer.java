@@ -22,7 +22,8 @@ public final class YangJianHazardRenderer extends CombatEntityRenderer<YangJianH
 
     static void collectBeam(YangJianHazard h,float partial,PoseStack pose,CombatGeometry buffers,Vec3 camera) {
         if(h.kind()!=1 || !h.ready() || !h.active(partial) || h.warning(partial))return;
-        YangJianVisuals.eyeBeam(buffers.quads(),pose.last().pose(),h.visualStart(partial).subtract(camera),h.visualEnd(partial).subtract(camera),
+        VertexConsumer va=CombatEffectRenderLayer.additive(buffers);
+        YangJianVisuals.eyeBeam(va,pose.last().pose(),h.visualStart(partial).subtract(camera),h.visualEnd(partial).subtract(camera),
             h.radius(),h.age(partial)-h.windup(),h.getId());
     }
 
@@ -71,7 +72,8 @@ public final class YangJianHazardRenderer extends CombatEntityRenderer<YangJianH
                 jaggedRim(v,pose,from,h.radius(),landed,h.getId(),0x9AE01A2E,0xCAFF97A9,.105,.040);
             }
             int interval=h.persistent()?15+(int)(YangJianVisuals.unit(h.getId())*7):0;
-            YangJianLightningEffects.strike(v,matrix,from,YangJianHazardMath.RED_THUNDER_HEIGHT,
+            VertexConsumer va=CombatEffectRenderLayer.additive(buffers);
+            YangJianLightningEffects.strike(va,matrix,from,YangJianHazardMath.RED_THUNDER_HEIGHT,
                 Math.min(2.4,h.radius()*.68),.27,landed,interval,h.getId(),YangJianVisuals.RED,1);
         }
     }

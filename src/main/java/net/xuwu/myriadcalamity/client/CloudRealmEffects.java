@@ -41,7 +41,8 @@ public final class CloudRealmEffects {
         CombatGeometry geometry = new CombatGeometry();
         YangJianStorm.render(event.getLevel(), event.getDeltaTracker().getGameTimeDeltaPartialTick(false),
             event.getCamera().position(), Minecraft.getInstance().options.hideLightningFlash().get(),
-            geometry.quads(), new PoseStack().last().pose());
+            CombatEffectRenderLayer.translucent(geometry), CombatEffectRenderLayer.additive(geometry),
+            new PoseStack().last().pose());
         event.getRenderState().setRenderData(STORM,geometry);
     }
 
