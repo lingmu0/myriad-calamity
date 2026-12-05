@@ -1,4 +1,9 @@
-# 第三方来源与版权 / Third-party notices
+# 许可范围与第三方来源 / Licensing Scope & Third-party Notices
+
+## 许可范围说明 / Dual Licensing Scope
+
+- **源代码（Code）— GNU Affero General Public License v3.0 (AGPL-3.0)**：本仓库中的 Java 源代码（`src/main/java/**`、`src/test/java/**`）、构建脚本与开发工具脚本（`build.gradle`、`tools/**`）采用 **AGPL-3.0** 协议开源，全文见 [LICENSE](LICENSE)。
+- **美术与创意资产（Assets）— All Rights Reserved (ARR)**：本仓库中的模型与 Blockbench 工程（`modeling/**`）、贴图、特效图集、骨骼动画、客户端视觉资源及音频资产（`src/main/resources/assets/**`）均**保留所有权利（All Rights Reserved）**，未经作者明确书面许可不得单独提取、修改或用于其他项目，详见 [LICENSE-ASSETS](LICENSE-ASSETS)。
 
 ## Mutant Monsters 源码
 

@@ -1,0 +1,31 @@
+All Rights Reserved — Assets License (万象灾厄 / Myriad Calamity)
+
+Copyright (c) 2026 lingmu (零沐). All Rights Reserved.
+
+Scope / 适用范围
+----------------
+This All Rights Reserved license applies to all original art, audio, and creative
+assets in this repository and distributed mod archives, including but not limited to:
+- Textures, sprites, icons, and VFX atlases (`src/main/resources/assets/**/textures/**`)
+- 3D models, GeckoLib geometry, and Blockbench project files (`modeling/**`,
+  `src/main/resources/assets/**/geo/**`, `src/main/resources/assets/**/mesh/**`,
+  `src/main/resources/assets/**/models/**`)
+- Animations (`src/main/resources/assets/**/animations/**`,
+  `src/main/resources/assets/**/boss_animations/**`)
+- Original audio, music, and sound definitions (`src/main/resources/assets/**/sounds/**`)
+- Promotional screenshots, previews, and media (`modeling/previews/**`, `docs/**`)
+
+本保留所有权利声明适用于本仓库及发布包中的所有原创美术、音频与创意资产，包括但不限于贴图、图标、特效图集、3D 模型与 Blockbench 工程文件、骨骼动画、音频与宣传预览图。
+
+Terms / 授权条款
+----------------
+1. Without explicit prior written permission from the author (lingmu / 零沐),
+   you may NOT copy, redistribute standalone, modify, re-upload, sell, or reuse
+   these assets in other mods, resource packs, or derivative projects.
+   未经作者（零沐 / lingmu）明确书面许可，禁止单独复制、再分发、修改、转载、出售或将上述资产用于其他模组、资源包或衍生项目中。
+2. Unmodified modpacks and players are permitted to include and play the official
+   unmodified mod JAR distributed via CurseForge or GitHub Releases.
+   允许玩家与整合包作者在保持官方发布 JAR 文件未修改的前提下收录与游玩本模组。
+3. Source code in this project is separately licensed under the GNU Affero General
+   Public License version 3 (AGPL-3.0); see `LICENSE` and `NOTICE.md`.
+   本项目程序源代码单独适用 GNU Affero General Public License v3.0（AGPL-3.0）开源协议，详见 `LICENSE` 与 `NOTICE.md`。
