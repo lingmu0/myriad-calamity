@@ -147,8 +147,11 @@ python tools/capture_blockbench_preview.py
 
 角色参考来自《空洞骑士：丝之歌》机枢舞者及用户提供的图片，模型、贴图和动作由本项目制作，使用原版 Minecraft 音效，并为四个阶段加入独立的战斗曲循环。招式按 Minecraft 三维场地重新编排。角色及《空洞骑士：丝之歌》属于 Team Cherry，本项目为非官方同人模组。
 
-## 许可证与来源
+## 许可证与来源 / License & Attribution
 
-本项目源码采用 GNU Affero General Public License version 3。完整协议见 [LICENSE](LICENSE)。突变僵尸和突变骷髅的代码移植自 Mutant Monsters 1.21.1。上游作者、固定提交、本项目的修改和资源版权分别见 [NOTICE.md](NOTICE.md)。
+本项目采用 **代码与资产分离的双许可协议**：
 
-移植用的上游贴图与音效为本地测试使用的临时资源，版权由上游保留。后续会用重新制作的模型及相应资源替换。
+- **代码（Code）**：采用 **GNU Affero General Public License v3.0（AGPL-3.0）** 开源，协议全文见 [LICENSE](LICENSE)。
+- **资产（Assets）**：所有模型、Blockbench 工程、贴图、骨骼动画、特效图集、音频与预览图均采用 **All Rights Reserved（保留所有权利，ARR）**，条款见 [LICENSE-ASSETS](LICENSE-ASSETS)。未经作者书面许可，不得提取或复用于其他项目；允许整合包原样收录官方发布的 JAR。
+
+突变僵尸与突变骷髅的实体 AI 与技能机制代码移植改编自 Mutant Monsters 1.21.1（AGPL-3.0），其对应模型、骨骼动画与贴图均为万象灾厄从零制作的原创资产（ARR）。上游作者、固定提交、本项目的修改说明详见 [NOTICE.md](NOTICE.md)。

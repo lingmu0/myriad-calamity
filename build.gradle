@@ -237,7 +237,7 @@ var generateModMetadata = tasks.register('generateModMetadata', ProcessResources
 sourceSets.main.resources.srcDir generateModMetadata
 
 tasks.named('jar', Jar).configure {
-    from(['LICENSE', 'NOTICE.md']) { into 'META-INF' }
+    from(['LICENSE', 'LICENSE-ASSETS', 'NOTICE.md']) { into 'META-INF' }
     manifest {
         attributes(["Specification-Title"     : mod_id,
                     "Specification-Vendor"    : mod_authors,
