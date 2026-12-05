@@ -6,7 +6,7 @@ version = mod_version
 group = mod_group_id
 base { archivesName = mod_id }
 tasks.named('jar') {
-    from(['LICENSE', 'NOTICE.md']) { into 'META-INF' }
+    from(['LICENSE', 'LICENSE-ASSETS', 'NOTICE.md']) { into 'META-INF' }
 }
 java.toolchain.languageVersion = JavaLanguageVersion.of(21)
 // Standalone verification tasks must use the same Java version as the compiled mod.
