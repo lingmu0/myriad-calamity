@@ -5,8 +5,10 @@ import java.util.UUID;
 import net.minecraft.core.BlockPos;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.Tag;
+import net.minecraft.world.level.Level;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
+import net.xuwu.myriadcalamity.item.CelestialOrbItem;
 
 /** Return tickets and confinement remain valid across encounter interruption. */
 public final class ZombossArenaDataTest {
@@ -58,6 +60,10 @@ public final class ZombossArenaDataTest {
             clamped.x + 2, clamped.y + 5, clamped.z + 2)), "Confinement accounts for the full width and height of an entity");
         victoryExit(data, player, offlinePlayer);
         bossState();
+        check(!CelestialOrbItem.canSummonInDimension(ZombossArena.LEVEL),
+            "Celestial Orb must be blocked inside Dr. Zomboss's arena dimension");
+        check(CelestialOrbItem.canSummonInDimension(Level.OVERWORLD),
+            "Celestial Orb remains usable in normal dimensions");
         System.out.println("ZombossArenaDataTest: " + checks + " checks passed");
     }
 

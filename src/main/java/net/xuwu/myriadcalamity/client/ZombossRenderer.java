@@ -63,8 +63,8 @@ public final class ZombossRenderer {
             int overlay = OverlayTexture.pack(0, part.hurtTime > 0);
 
             if (part.isHead()) {
-                float headYaw = Mth.rotLerp(partial, part.yRotO, part.getYRot());
-                float headPitch = part.getViewXRot(partial);
+                float headYaw = part.renderHeadYaw(partial);
+                float headPitch = part.renderHeadPitch(partial);
                 ZombossRoomClip.orientHead(localSpace, headYaw, headPitch);
 
                 double deathAge = part.deathAge(partial);
@@ -89,11 +89,15 @@ public final class ZombossRenderer {
                     seconds = (ageTicks - (Zomboss.HEAD_ENTER + 24)) / 20F;
                 }
 
+                float blendTicks = clip.equals("emerge") ? 0.0F : (clip.equals("death") ? 3.5F : 4.5F);
                 VertexConsumer vertices = buffers.getBuffer(RenderType.entityCutoutNoCull(HEAD_TEX));
-                ZombossGeoRenderer.render("zomboss_head", "zomboss_head", clip, seconds,
-                    pose, localSpace, vertices, localRoom, overlay, 0xFFFFFFFF);
+                ZombossGeoRenderer.render(part, "head:" + clip, ageTicks, blendTicks,
+                    "zomboss_head", "zomboss_head", clip, seconds,
+                    pose, localSpace, vertices, localRoom, LightTexture.FULL_BRIGHT, overlay, 0xFFFFFFFF,
+                    null, 0.0F, 0.0F);
             } else {
                 localSpace.mulPose(Axis.YP.rotationDegrees(180F));
+                float clockTicks = part.tickCount + partial;
                 double stompAge = part.stompAge(partial);
                 double stepAge = part.stepAge(partial);
                 String clip;
@@ -106,12 +110,15 @@ public final class ZombossRenderer {
                     seconds = (float) (stepAge / 20.0);
                 } else {
                     clip = "idle";
-                    seconds = (part.tickCount + partial) / 20F;
+                    seconds = clockTicks / 20F;
                 }
 
+                float blendTicks = clip.equals("idle") ? 5.0F : 3.5F;
                 VertexConsumer vertices = buffers.getBuffer(RenderType.entityCutoutNoCull(LEG_TEX));
-                ZombossGeoRenderer.render("zomboss_leg", "zomboss_leg", clip, seconds,
-                    pose, localSpace, vertices, localRoom, OverlayTexture.NO_OVERLAY, 0xFFFFFFFF);
+                ZombossGeoRenderer.render(part, "leg:" + clip, clockTicks, blendTicks,
+                    "zomboss_leg", "zomboss_leg", clip, seconds,
+                    pose, localSpace, vertices, localRoom, LightTexture.FULL_BRIGHT, OverlayTexture.NO_OVERLAY, 0xFFFFFFFF,
+                    null, 0.0F, 0.0F);
             }
             super.render(part, yaw, partial, pose, buffers, light);
         }
@@ -149,10 +156,14 @@ public final class ZombossRenderer {
                 seconds = (tombstone.tickCount + partial) / 20F;
             }
 
+            float clockTicks = tombstone.tickCount + partial;
+            float blendTicks = clip.equals("emerge") ? 0.0F : 3.0F;
             int overlay = OverlayTexture.pack(0, tombstone.hurtTime > 0);
             VertexConsumer vertices = buffers.getBuffer(RenderType.entityCutoutNoCull(tex));
-            ZombossGeoRenderer.render(geo, "zomboss_tombstone", clip, seconds,
-                pose, localSpace, vertices, null, overlay, 0xFFFFFFFF);
+            ZombossGeoRenderer.render(tombstone, "tomb:" + clip, clockTicks, blendTicks,
+                geo, "zomboss_tombstone", clip, seconds,
+                pose, localSpace, vertices, null, LightTexture.FULL_BRIGHT, overlay, 0xFFFFFFFF,
+                null, 0.0F, 0.0F);
             super.render(tombstone, yaw, partial, pose, buffers, light);
         }
     }

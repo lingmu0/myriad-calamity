@@ -208,8 +208,25 @@ public final class ZombossRoomClipTest {
                     check(animations.size() == entry.getValue().size(), "Only the active Zomboss leg clips are packaged");
                 }
                 BakedAnimations baked = KeyFramesAdapter.GEO_GSON.fromJson(animations, BakedAnimations.class);
+                boolean require60Hz = !entry.getKey().equals("mutant_arrow") && !entry.getKey().equals("mutant_skeleton_parts");
                 for (String clip : entry.getValue()) {
-                    check(baked.getAnimation(clip) != null, "GeckoLib baked animation " + entry.getKey() + "/" + clip);
+                    Animation anim = baked.getAnimation(clip);
+                    check(anim != null, "GeckoLib baked animation " + entry.getKey() + "/" + clip);
+                    if (require60Hz && anim != null) {
+                        boolean hasDenseTrack = false;
+                        for (var boneAnim : anim.boneAnimations()) {
+                            if (boneAnim.positionKeyFrames().xKeyframes().size() >= 16
+                                    || boneAnim.positionKeyFrames().yKeyframes().size() >= 16
+                                    || boneAnim.positionKeyFrames().zKeyframes().size() >= 16
+                                    || boneAnim.rotationKeyFrames().xKeyframes().size() >= 16
+                                    || boneAnim.rotationKeyFrames().yKeyframes().size() >= 16
+                                    || boneAnim.rotationKeyFrames().zKeyframes().size() >= 16) {
+                                hasDenseTrack = true;
+                                break;
+                            }
+                        }
+                        check(hasDenseTrack, "Animation " + entry.getKey() + "/" + clip + " must be 60Hz curve-baked");
+                    }
                 }
                 if (entry.getKey().equals("zomboss_head")) {
                     verifyHeadDeath(Objects.requireNonNull(headModel), baked.getAnimation("death"));

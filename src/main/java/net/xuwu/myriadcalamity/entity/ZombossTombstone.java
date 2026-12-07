@@ -48,14 +48,16 @@ public final class ZombossTombstone extends Mob {
         base = pos.immutable();
         entityData.set(KIND, kind.ordinal());
         Vec3 marker = Vec3.atBottomCenterOf(pos).add(0, ZombossTombstoneRules.BASE_HEIGHT, 0);
-        setPos(marker);
+        moveTo(marker.x, marker.y, marker.z, 0, 0);
     }
 
     public ZombossTombstoneRules.Kind kind() { return KINDS[entityData.get(KIND)]; }
 
     boolean active() {
         return !isRemoved() && ZombossTombstoneRules.active(boss != null && boss.isAlive() && !boss.isDying(),
-            base != null && level().getBlockState(base).is(MyriadCalamity.ZOMBOSS_TOMBSTONE_BASE.get()), getHealth());
+            base != null && level().getBlockState(base).is(MyriadCalamity.ZOMBOSS_TOMBSTONE_BASE.get())
+                && ZombossArena.hasSolidTombstoneSupport(level(), base),
+            getHealth());
     }
 
     ZombossTombstoneRules.Aura aura() { return new ZombossTombstoneRules.Aura(Vec3.atBottomCenterOf(base), kind()); }
