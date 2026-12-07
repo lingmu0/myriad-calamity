@@ -1,0 +1,19 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "misc",
+  "pattern": [
+    "AEA",
+    "PBP",
+    "AEA"
+  ],
+  "key": {
+    "A": "minecraft:amethyst_shard",
+    "E": "minecraft:ender_eye",
+    "P": "minecraft:prismarine_crystals",
+    "B": "minecraft:amethyst_block"
+  },
+  "result": {
+    "id": "myriad_calamity:celestial_orb",
+    "count": 1
+  }
+}

@@ -22,6 +22,11 @@ public final class MyriadConfig {
     public static final double DEFAULT_ZOMBOSS_DAMAGE = 12.0D;
     public static final double DEFAULT_ZOMBOSS_SUMMON_HEALTH_MULTIPLIER = 1.0D;
     public static final double DEFAULT_ZOMBOSS_SUMMON_DAMAGE_MULTIPLIER = 1.0D;
+    public static final double DEFAULT_CELESTIAL_HEALTH = 1200.0D;
+    public static final double DEFAULT_CELESTIAL_DAMAGE = 10.0D;
+    public static final boolean DEFAULT_CELESTIAL_GRIEFING = false;
+    public static final boolean DEFAULT_CELESTIAL_SHOW_INDICATORS = false;
+    public static final boolean DEFAULT_CELESTIAL_GENERATE_PLATFORM = true;
     public static final ModConfigSpec SPEC;
     public static final ModConfigSpec.DoubleValue DANCER_HEALTH;
     public static final ModConfigSpec.DoubleValue DANCER_DAMAGE;
@@ -45,6 +50,11 @@ public final class MyriadConfig {
     public static final ModConfigSpec.DoubleValue STEVE_HEALTH;
     public static final ModConfigSpec.DoubleValue STEVE_DAMAGE;
     public static final ModConfigSpec.BooleanValue STEVE_BLOCK_PLACEMENT;
+    public static final ModConfigSpec.DoubleValue CELESTIAL_HEALTH;
+    public static final ModConfigSpec.DoubleValue CELESTIAL_DAMAGE;
+    public static final ModConfigSpec.BooleanValue CELESTIAL_GRIEFING;
+    public static final ModConfigSpec.BooleanValue CELESTIAL_SHOW_INDICATORS;
+    public static final ModConfigSpec.BooleanValue CELESTIAL_GENERATE_PLATFORM;
 
     static {
         ModConfigSpec.Builder builder = new ModConfigSpec.Builder();
@@ -105,6 +115,18 @@ public final class MyriadConfig {
         STEVE_BLOCK_PLACEMENT = builder.comment("Allow Steve to place and automatically restore temporary combat terrain.")
             .define("steveBlockPlacement", true);
         builder.pop();
+        builder.push("celestialChampion");
+        CELESTIAL_HEALTH = builder.comment("Combined 3-phase maximum health of Celestial Champion (split 320/400/480 proportionally).")
+            .defineInRange("health", DEFAULT_CELESTIAL_HEALTH, 30.0D, 1_000_000.0D);
+        CELESTIAL_DAMAGE = builder.comment("Uniform base damage of Celestial Champion (identical 1.0x scaling for players and mobs).")
+            .defineInRange("damage", DEFAULT_CELESTIAL_DAMAGE, 0.5D, 1_000.0D);
+        CELESTIAL_GRIEFING = builder.comment("Allow Celestial Champion's rolling charge and lunar lasers to break terrain blocks.")
+            .define("griefing", DEFAULT_CELESTIAL_GRIEFING);
+        CELESTIAL_SHOW_INDICATORS = builder.comment("Show ground telegraph shapes for Celestial Champion (roll lanes, tantrum rings, laser lines).")
+            .define("showAttackIndicators", DEFAULT_CELESTIAL_SHOW_INDICATORS);
+        CELESTIAL_GENERATE_PLATFORM = builder.comment("Progressively generate a compact Moon-Island battle platform and one-way arena barrier when summoning Celestial Champion with a Celestial Orb.")
+            .define("generateLunarPlatform", DEFAULT_CELESTIAL_GENERATE_PLATFORM);
+        builder.pop();
         SPEC = builder.build();
     }
 
@@ -160,6 +182,11 @@ public final class MyriadConfig {
     public static float steveHealth() { return (float) doubleValue(STEVE_HEALTH, 220.0); }
     public static float steveDamage() { return (float) doubleValue(STEVE_DAMAGE, 1.0); }
     public static boolean steveBlockPlacement() { return !SPEC.isLoaded() || STEVE_BLOCK_PLACEMENT.get(); }
+    public static float celestialChampionHealth() { return (float) doubleValue(CELESTIAL_HEALTH, DEFAULT_CELESTIAL_HEALTH); }
+    public static float celestialChampionDamage() { return (float) doubleValue(CELESTIAL_DAMAGE, DEFAULT_CELESTIAL_DAMAGE); }
+    public static boolean celestialChampionGriefing() { return SPEC.isLoaded() ? CELESTIAL_GRIEFING.get() : DEFAULT_CELESTIAL_GRIEFING; }
+    public static boolean showCelestialAttackIndicators() { return SPEC.isLoaded() ? CELESTIAL_SHOW_INDICATORS.get() : DEFAULT_CELESTIAL_SHOW_INDICATORS; }
+    public static boolean generateCelestialLunarPlatform() { return SPEC.isLoaded() ? CELESTIAL_GENERATE_PLATFORM.get() : DEFAULT_CELESTIAL_GENERATE_PLATFORM; }
 
     private static double doubleValue(ModConfigSpec.DoubleValue value, double fallback) {
         return SPEC.isLoaded() ? value.get() : fallback;

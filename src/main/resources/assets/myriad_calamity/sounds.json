@@ -280,15 +280,27 @@
   "entity.zomboss.step": {
     "subtitle": "subtitles.myriad_calamity.zomboss.step",
     "sounds": [
-      { "name": "myriad_calamity:entity/zomboss/step_1", "attenuation_distance": 48 },
-      { "name": "myriad_calamity:entity/zomboss/step_2", "attenuation_distance": 48 }
+      {
+        "name": "myriad_calamity:entity/zomboss/step_1",
+        "attenuation_distance": 48
+      },
+      {
+        "name": "myriad_calamity:entity/zomboss/step_2",
+        "attenuation_distance": 48
+      }
     ]
   },
   "entity.zomboss.stomp": {
     "subtitle": "subtitles.myriad_calamity.zomboss.stomp",
     "sounds": [
-      { "name": "myriad_calamity:entity/zomboss/stomp_1", "attenuation_distance": 48 },
-      { "name": "myriad_calamity:entity/zomboss/stomp_2", "attenuation_distance": 48 }
+      {
+        "name": "myriad_calamity:entity/zomboss/stomp_1",
+        "attenuation_distance": 48
+      },
+      {
+        "name": "myriad_calamity:entity/zomboss/stomp_2",
+        "attenuation_distance": 48
+      }
     ]
   },
   "entity.zomboss.head_emerge": {
@@ -373,6 +385,168 @@
     "subtitle": "subtitles.myriad_calamity.zomboss.defeat",
     "sounds": [
       "myriad_calamity:entity/zomboss/defeat"
+    ]
+  },
+  "music.celestial_champion_phase1": {
+    "sounds": [
+      {
+        "name": "myriad_calamity:music/celestial_champion_phase1",
+        "stream": true
+      }
+    ]
+  },
+  "music.celestial_champion_phase2": {
+    "sounds": [
+      {
+        "name": "myriad_calamity:music/celestial_champion_phase2",
+        "stream": true
+      }
+    ]
+  },
+  "music.celestial_champion_phase3": {
+    "sounds": [
+      {
+        "name": "myriad_calamity:music/celestial_champion_phase3",
+        "stream": true
+      }
+    ]
+  },
+  "entity.celestial_champion.fall_pre": {
+    "subtitle": "subtitles.myriad_calamity.celestial.fall_pre",
+    "sounds": [
+      "myriad_calamity:entity/celestial_champion/fall_pre"
+    ]
+  },
+  "entity.celestial_champion.p1_spawn": {
+    "subtitle": "subtitles.myriad_calamity.celestial.spawn",
+    "sounds": [
+      "myriad_calamity:entity/celestial_champion/p1_spawn"
+    ]
+  },
+  "entity.celestial_champion.p2_spawn": {
+    "subtitle": "subtitles.myriad_calamity.celestial.spawn",
+    "sounds": [
+      "myriad_calamity:entity/celestial_champion/p2_spawn"
+    ]
+  },
+  "entity.celestial_champion.p3_spawn": {
+    "subtitle": "subtitles.myriad_calamity.celestial.spawn",
+    "sounds": [
+      "myriad_calamity:entity/celestial_champion/p3_spawn"
+    ]
+  },
+  "entity.celestial_champion.p1_death": {
+    "subtitle": "subtitles.myriad_calamity.celestial.phase_break",
+    "sounds": [
+      "myriad_calamity:entity/celestial_champion/p1_death"
+    ]
+  },
+  "entity.celestial_champion.p2_death": {
+    "subtitle": "subtitles.myriad_calamity.celestial.phase_break",
+    "sounds": [
+      "myriad_calamity:entity/celestial_champion/p2_death"
+    ]
+  },
+  "entity.celestial_champion.p3_death": {
+    "subtitle": "subtitles.myriad_calamity.celestial.death",
+    "sounds": [
+      "myriad_calamity:entity/celestial_champion/p3_death"
+    ]
+  },
+  "entity.celestial_champion.ground_slam": {
+    "subtitle": "subtitles.myriad_calamity.celestial.slam",
+    "sounds": [
+      "myriad_calamity:entity/celestial_champion/ground_slam_1",
+      "myriad_calamity:entity/celestial_champion/ground_slam_2"
+    ]
+  },
+  "entity.celestial_champion.roll_bounce": {
+    "subtitle": "subtitles.myriad_calamity.celestial.roll",
+    "sounds": [
+      "myriad_calamity:entity/celestial_champion/roll_bounce_1",
+      "myriad_calamity:entity/celestial_champion/roll_bounce_2"
+    ]
+  },
+  "entity.celestial_champion.shield": {
+    "subtitle": "subtitles.myriad_calamity.celestial.shield",
+    "sounds": [
+      "myriad_calamity:entity/celestial_champion/shield"
+    ]
+  },
+  "entity.celestial_champion.step": {
+    "subtitle": "subtitles.myriad_calamity.celestial.step",
+    "sounds": [
+      "myriad_calamity:entity/celestial_champion/step_1",
+      "myriad_calamity:entity/celestial_champion/step_2"
+    ]
+  },
+  "entity.celestial_champion.chop_hit": {
+    "subtitle": "subtitles.myriad_calamity.celestial.chop",
+    "sounds": [
+      "myriad_calamity:entity/celestial_champion/chop_hit"
+    ]
+  },
+  "entity.celestial_champion.spike_pre": {
+    "subtitle": "subtitles.myriad_calamity.celestial.spike",
+    "sounds": [
+      "myriad_calamity:entity/celestial_champion/spike_pre"
+    ]
+  },
+  "entity.celestial_champion.spike_erupt": {
+    "subtitle": "subtitles.myriad_calamity.celestial.spike",
+    "sounds": [
+      "myriad_calamity:entity/celestial_champion/spike_erupt"
+    ]
+  },
+  "entity.celestial_champion.spin_attack": {
+    "subtitle": "subtitles.myriad_calamity.celestial.spin",
+    "sounds": [
+      "myriad_calamity:entity/celestial_champion/spin_attack"
+    ]
+  },
+  "entity.celestial_champion.summon": {
+    "subtitle": "subtitles.myriad_calamity.celestial.summon",
+    "sounds": [
+      "myriad_calamity:entity/celestial_champion/summon"
+    ]
+  },
+  "entity.celestial_champion.spell_cast": {
+    "subtitle": "subtitles.myriad_calamity.celestial.summon",
+    "sounds": [
+      "myriad_calamity:entity/celestial_champion/spell_cast_1",
+      "myriad_calamity:entity/celestial_champion/spell_cast_2"
+    ]
+  },
+  "entity.celestial_champion.stab": {
+    "subtitle": "subtitles.myriad_calamity.celestial.stab",
+    "sounds": [
+      "myriad_calamity:entity/celestial_champion/stab_1",
+      "myriad_calamity:entity/celestial_champion/stab_2"
+    ]
+  },
+  "entity.celestial_champion.beam": {
+    "subtitle": "subtitles.myriad_calamity.celestial.beam",
+    "sounds": [
+      "myriad_calamity:entity/celestial_champion/beam_1",
+      "myriad_calamity:entity/celestial_champion/beam_2"
+    ]
+  },
+  "entity.celestial_champion.skybeam": {
+    "subtitle": "subtitles.myriad_calamity.celestial.skybeam",
+    "sounds": [
+      "myriad_calamity:entity/celestial_champion/skybeam"
+    ]
+  },
+  "entity.celestial_champion.trap_pulse": {
+    "subtitle": "subtitles.myriad_calamity.celestial.trap",
+    "sounds": [
+      "myriad_calamity:entity/celestial_champion/trap_pulse"
+    ]
+  },
+  "entity.celestial_champion.scream": {
+    "subtitle": "subtitles.myriad_calamity.celestial.scream",
+    "sounds": [
+      "myriad_calamity:entity/celestial_champion/scream"
     ]
   }
 }

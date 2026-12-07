@@ -81,7 +81,7 @@ public final class SteveBoss extends Monster implements RangedAttackMob {
     @Nullable private BlockPos clutchWater;
     @Nullable private Vec3 safeGround;
     @Nullable private Vec3 lastTargetPosition;
-    @Nullable private Player observedTarget;
+    @Nullable private LivingEntity observedTarget;
     private Vec3 targetVelocity = Vec3.ZERO;
 
     public SteveBoss(EntityType<? extends SteveBoss> type, Level level) {
@@ -156,7 +156,7 @@ public final class SteveBoss extends Monster implements RangedAttackMob {
         if (eating && !isUsingItem()) eating = false;
         updateClutchBucket(now);
         if (onGround() && safeFooting(blockPosition())) safeGround = position();
-        Player target = selectTarget();
+        LivingEntity target = selectTarget();
         setTarget(target);
         if (target == null) {
             if (!eating) {
@@ -277,20 +277,28 @@ public final class SteveBoss extends Monster implements RangedAttackMob {
     }
 
     @Nullable
-    private Player selectTarget() {
-        if (getLastHurtByMob() instanceof Player aggressor && validTarget(aggressor)
+    private LivingEntity selectTarget() {
+        LivingEntity current = getTarget();
+        // Honor a valid external mod-forced non-player LivingEntity target (Boss-vs-Boss!)
+        if (current != null && !(current instanceof Player) && validTarget(current) && distanceToSqr(current) <= 48.0 * 48.0) {
+            return current;
+        }
+        LivingEntity aggressor = getLastHurtByMob();
+        if (aggressor != null && validTarget(aggressor)
                 && distanceToSqr(aggressor) <= 48.0 * 48.0 && tickCount - getLastHurtByMobTimestamp() < 120) {
             return aggressor;
         }
-        if (getTarget() instanceof Player current && validTarget(current) && distanceToSqr(current) <= 48.0 * 48.0) return current;
+        if (current != null && validTarget(current) && distanceToSqr(current) <= 48.0 * 48.0) return current;
         return level().getNearestPlayer(getX(), getY(), getZ(), 48.0, entity -> entity instanceof Player player && validTarget(player));
     }
 
-    private boolean validTarget(Player player) {
-        return canAttack(player) && !isAlliedTo(player);
+    private boolean validTarget(@Nullable LivingEntity target) {
+        if (target == null || target == this || !target.isAlive() || isAlliedTo(target)) return false;
+        if (target instanceof Player player && (player.isCreative() || player.isSpectator())) return false;
+        return canAttack(target);
     }
 
-    private void observe(Player target) {
+    private void observe(LivingEntity target) {
         Vec3 observed = observedTarget == target && lastTargetPosition != null
                 ? target.position().subtract(lastTargetPosition) : target.getDeltaMovement();
         if (observed.lengthSqr() > 2.25) observed = target.getDeltaMovement();
@@ -328,7 +336,7 @@ public final class SteveBoss extends Monster implements RangedAttackMob {
         return nearest;
     }
 
-    private boolean aimedBow(Player target) {
+    private boolean aimedBow(LivingEntity target) {
         ItemStack drawn = target.getUseItem();
         return target.isUsingItem() && (drawn.is(Items.BOW) || drawn.is(Items.CROSSBOW))
                 && target.getLookAngle().dot(getBoundingBox().getCenter().subtract(target.getEyePosition()).normalize()) > 0.85;
@@ -350,7 +358,7 @@ public final class SteveBoss extends Monster implements RangedAttackMob {
         ItemStack blockingWith = getItemBlockingWith();
         BlocksAttacks blocksAttacks = blockingWith != null ? blockingWith.get(DataComponents.BLOCKS_ATTACKS) : null;
         float disableSeconds = attacker.getSecondsToDisableBlocking();
-        if (attacker instanceof Player && disableSeconds > 0.0F && blocksAttacks != null) {
+        if (disableSeconds > 0.0F && blocksAttacks != null) {
             blocksAttacks.disable(level, this, disableSeconds, blockingWith);
             int disableTicks = Math.round(disableSeconds * blocksAttacks.disableCooldownScale() * 20.0F);
             nextShield = level.getGameTime() + Math.max(100, disableTicks);
@@ -359,7 +367,7 @@ public final class SteveBoss extends Monster implements RangedAttackMob {
         }
     }
 
-    private void attack(ServerLevel server, Player target, long now, boolean axe) {
+    private void attack(ServerLevel server, LivingEntity target, long now, boolean axe) {
         if (now < nextAttack || distanceTo(target) > StevePvpBrain.MELEE_REACH) return;
         boolean critical = !axe && StevePvpBrain.isCritical(onGround(), getDeltaMovement().y) && !isInWater() && !onClimbable();
         if (!axe && !critical && !onGround() && now < criticalUntil) return;
@@ -401,7 +409,7 @@ public final class SteveBoss extends Monster implements RangedAttackMob {
         steer(direction, pace, sprint, now, server);
     }
 
-    private void pursue(ServerLevel server, Player target, Vec3 towards, double distance, long now, boolean visible) {
+    private void pursue(ServerLevel server, LivingEntity target, Vec3 towards, double distance, long now, boolean visible) {
         if (MyriadConfig.steveBlockPlacement() && onGround() && now >= nextPillar
                 && distance > 4.7 && distance < 10.0 && target.getY() - getY() >= 2.2
                 && (target.getY() - getY() < 5.0 || !visible)) {
@@ -474,7 +482,7 @@ public final class SteveBoss extends Monster implements RangedAttackMob {
                 || fallDistance > 5.0 && groundBelow(16.0) == null);
     }
 
-    private boolean castRod(Player target, long now) {
+    private boolean castRod(LivingEntity target, long now) {
         hand(Items.FISHING_ROD);
         Vec3 velocity = SteveBallistics.aim(projectileOrigin(), target.getBoundingBox().getCenter(),
                 targetVelocity, ROD_SPEED, 0.03, 0.99, 24);
@@ -494,7 +502,7 @@ public final class SteveBoss extends Monster implements RangedAttackMob {
         setSprinting(true);
     }
 
-    private boolean throwPearl(@Nullable Player target, boolean escape, long now) {
+    private boolean throwPearl(@Nullable LivingEntity target, boolean escape, long now) {
         Vec3 landing = escape ? escapePoint(target) : approachPoint(target);
         if (landing == null) {
             nextPearl = now + 12;
@@ -513,7 +521,7 @@ public final class SteveBoss extends Monster implements RangedAttackMob {
     }
 
     @Nullable
-    private Vec3 approachPoint(@Nullable Player target) {
+    private Vec3 approachPoint(@Nullable LivingEntity target) {
         if (target == null) return null;
         Vec3 facing = flat(target.getLookAngle()).normalize();
         Vec3 predicted = target.position().add(flat(targetVelocity).scale(5.0));
@@ -525,7 +533,7 @@ public final class SteveBoss extends Monster implements RangedAttackMob {
     }
 
     @Nullable
-    private Vec3 escapePoint(@Nullable Player target) {
+    private Vec3 escapePoint(@Nullable LivingEntity target) {
         Vec3 away = target == null ? flat(getLookAngle()).normalize().scale(-1.0)
                 : flat(position().subtract(target.position())).normalize();
         for (float angle : new float[]{0.0F, 0.55F, -0.55F, 1.4F, -1.4F, 3.14F}) {
@@ -548,7 +556,7 @@ public final class SteveBoss extends Monster implements RangedAttackMob {
         return null;
     }
 
-    private boolean tickPillar(ServerLevel server, Player target, long now) {
+    private boolean tickPillar(ServerLevel server, LivingEntity target, long now) {
         if (distanceTo(target) <= 4.4 || isInLava() || !MyriadConfig.steveBlockPlacement()) {
             pillarBlocks = 0;
             return false;
@@ -571,7 +579,7 @@ public final class SteveBoss extends Monster implements RangedAttackMob {
         return true;
     }
 
-    private boolean trapTarget(ServerLevel server, Player target, long now) {
+    private boolean trapTarget(ServerLevel server, LivingEntity target, long now) {
         BlockPos feet = BlockPos.containing(target.position().add(flat(targetVelocity).scale(1.8)));
         nextWeb = now + 45;
         if (!solid(feet.below()) || !place(server, feet, Blocks.COBWEB.defaultBlockState(), 90, now, Items.COBWEB)) return false;
@@ -593,7 +601,7 @@ public final class SteveBoss extends Monster implements RangedAttackMob {
         return true;
     }
 
-    private boolean launchSmash(Player target, long now) {
+    private boolean launchSmash(LivingEntity target, long now) {
         if (!launchWind()) return false;
         hand(Items.WIND_CHARGE);
         swing(InteractionHand.MAIN_HAND, true);
@@ -643,7 +651,7 @@ public final class SteveBoss extends Monster implements RangedAttackMob {
         return true;
     }
 
-    private boolean tickSmash(ServerLevel server, Player target, long now, boolean visible) {
+    private boolean tickSmash(ServerLevel server, LivingEntity target, long now, boolean visible) {
         if (onGround() || isInWater()) {
             maceFlight = false;
             return false;
@@ -672,17 +680,17 @@ public final class SteveBoss extends Monster implements RangedAttackMob {
         return true;
     }
 
-    private void smashBurst(ServerLevel server, Player primary) {
+    private void smashBurst(ServerLevel server, LivingEntity primary) {
         Vec3 impact = primary.position();
         server.sendParticles(ParticleTypes.GUST_EMITTER_SMALL, impact.x, impact.y + 0.2, impact.z, 1, 0, 0, 0, 0);
         server.sendParticles(ParticleTypes.CRIT, impact.x, impact.y + 0.8, impact.z, 24, 0.65, 0.5, 0.65, 0.3);
         playSound(primary.onGround() ? SoundEvents.MACE_SMASH_GROUND_HEAVY : SoundEvents.MACE_SMASH_AIR, 1.25F, 1.0F);
-        for (Player player : server.getEntitiesOfClass(Player.class, new AABB(impact, impact).inflate(3.5), this::validTarget)) {
-            double range = player.position().distanceTo(impact);
-            if (range >= 3.5 || !hasLineOfSight(player)) continue;
-            Vec3 offset = player == primary ? position().subtract(impact) : impact.subtract(player.position());
-            player.knockback(1.05 * (1.0 - range / 4.0), offset.x, offset.z);
-            player.hurtMarked = true;
+        for (LivingEntity victim : server.getEntitiesOfClass(LivingEntity.class, new AABB(impact, impact).inflate(3.5), this::validTarget)) {
+            double range = victim.position().distanceTo(impact);
+            if (range >= 3.5 || !hasLineOfSight(victim)) continue;
+            Vec3 offset = victim == primary ? position().subtract(impact) : impact.subtract(victim.position());
+            victim.knockback(1.05 * (1.0 - range / 4.0), offset.x, offset.z);
+            victim.hurtMarked = true;
         }
     }
 
@@ -745,7 +753,7 @@ public final class SteveBoss extends Monster implements RangedAttackMob {
         startUsingItem(InteractionHand.MAIN_HAND);
     }
 
-    private boolean tickDraw(Player target, long now, double distance, boolean visible, boolean incoming) {
+    private boolean tickDraw(LivingEntity target, long now, double distance, boolean visible, boolean incoming) {
         if (distance < 5.0 || (incoming && now >= nextShield) || !isUsingItem() || !visible && getTicksUsingItem() >= 20) {
             stopUsingItem();
             drawingBow = false;
@@ -792,7 +800,7 @@ public final class SteveBoss extends Monster implements RangedAttackMob {
         return new Vec3(getX(), getEyeY() - 0.1, getZ());
     }
 
-    private void beginHeal(ServerLevel server, Player target, Vec3 towards, double distance, long now) {
+    private void beginHeal(ServerLevel server, LivingEntity target, Vec3 towards, double distance, long now) {
         if (distance < 4.7 && now >= nextPearl && throwPearl(target, true, now)) {
             healAfter = now + 13;
             return;

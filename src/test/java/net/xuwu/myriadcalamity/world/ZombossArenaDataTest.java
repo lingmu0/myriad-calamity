@@ -4,7 +4,10 @@ import java.util.Objects;
 import java.util.UUID;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.UUIDUtil;
+import net.minecraft.core.registries.Registries;
 import net.minecraft.nbt.CompoundTag;
+import net.minecraft.resources.Identifier;
+import net.minecraft.resources.ResourceKey;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 
@@ -58,6 +61,10 @@ public final class ZombossArenaDataTest {
             clamped.x + 2, clamped.y + 5, clamped.z + 2)), "Confinement accounts for the full width and height of an entity");
         victoryExit(data, player, offlinePlayer);
         bossState();
+        check(!ZombossArena.allowsCelestialOrb(ZombossArena.LEVEL),
+            "Celestial Orb must be blocked inside Dr. Zomboss's arena dimension");
+        check(ZombossArena.allowsCelestialOrb(ResourceKey.create(Registries.DIMENSION, Identifier.withDefaultNamespace("overworld"))),
+            "Celestial Orb remains usable in normal dimensions");
         System.out.println("ZombossArenaDataTest: " + checks + " checks passed");
     }
 

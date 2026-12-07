@@ -36,8 +36,15 @@ import net.neoforged.neoforge.registries.NeoForgeRegistries;
 import net.xuwu.myriadcalamity.block.DanceAltarBlock;
 import net.xuwu.myriadcalamity.block.ZombossTombstoneBlock;
 import net.xuwu.myriadcalamity.config.MyriadConfig;
+import net.xuwu.myriadcalamity.effect.LunarDrowsinessEffect;
 import net.xuwu.myriadcalamity.effect.RoarMarkEffect;
+import net.xuwu.myriadcalamity.entity.CelestialChampion;
+import net.xuwu.myriadcalamity.entity.CelestialGestaltEntity;
+import net.xuwu.myriadcalamity.entity.CelestialHazardEntity;
 import net.xuwu.myriadcalamity.entity.CelestialHound;
+import net.xuwu.myriadcalamity.entity.CelestialOrbCorpseEntity;
+import net.xuwu.myriadcalamity.entity.CelestialSpikeEntity;
+import net.xuwu.myriadcalamity.entity.CelestialTrapEntity;
 import net.xuwu.myriadcalamity.entity.CogworkBlade;
 import net.xuwu.myriadcalamity.entity.CogworkDancer;
 import net.xuwu.myriadcalamity.entity.DebugProjectile;
@@ -62,10 +69,12 @@ import net.xuwu.myriadcalamity.entity.ZombossCombat;
 import net.xuwu.myriadcalamity.entity.ZombossProjectile;
 import net.xuwu.myriadcalamity.entity.ZombossTombstone;
 import net.xuwu.myriadcalamity.entity.ZombossTombstoneRules;
+import net.xuwu.myriadcalamity.item.CelestialOrbItem;
 import net.xuwu.myriadcalamity.item.ChallengeLetterItem;
 import net.xuwu.myriadcalamity.item.CloudTalismanItem;
 import net.xuwu.myriadcalamity.item.DebugProjectileStickItem;
 import net.xuwu.myriadcalamity.item.DivineDragonTearsItem;
+import net.xuwu.myriadcalamity.item.EnlightenedCrownItem;
 import net.xuwu.myriadcalamity.item.EverblossomBranchItem;
 import net.xuwu.myriadcalamity.item.LanBroadcastItem;
 import net.xuwu.myriadcalamity.item.WindingKeyItem;
@@ -94,6 +103,7 @@ public final class MyriadCalamity {
     public static final DeferredRegister<SoundEvent> SOUND_EVENTS = DeferredRegister.create(Registries.SOUND_EVENT, ID);
     public static final DeferredRegister<MobEffect> EFFECTS = DeferredRegister.create(Registries.MOB_EFFECT, ID);
     public static final DeferredHolder<MobEffect, RoarMarkEffect> ROAR_MARK = EFFECTS.register("roar_mark", RoarMarkEffect::new);
+    public static final DeferredHolder<MobEffect, LunarDrowsinessEffect> LUNAR_DROWSINESS = EFFECTS.register("lunar_drowsiness", LunarDrowsinessEffect::new);
     public static final DeferredRegister.Blocks BLOCKS = DeferredRegister.createBlocks(ID);
     public static final DeferredBlock<DanceAltarBlock> ALTAR = BLOCKS.registerBlock("dance_altar", DanceAltarBlock::new,
         p -> p.mapColor(MapColor.COLOR_ORANGE).strength(-1, 3600000).sound(SoundType.COPPER).lightLevel(s -> 9).pushReaction(PushReaction.BLOCK));
@@ -191,6 +201,24 @@ public final class MyriadCalamity {
     public static final DeferredHolder<EntityType<?>, EntityType<StevePearl>> STEVE_PEARL = ENTITIES.register("steve_pearl",
         () -> EntityType.Builder.<StevePearl>of(StevePearl::new, MobCategory.MISC).sized(0.25F, 0.25F)
             .noSave().noSummon().clientTrackingRange(10).updateInterval(1).build(entityKey("steve_pearl")));
+    public static final DeferredHolder<EntityType<?>, EntityType<CelestialChampion>> CELESTIAL_CHAMPION = ENTITIES.register("celestial_champion",
+        () -> EntityType.Builder.of(CelestialChampion::new, MobCategory.MONSTER).sized(2.4F, 4.2F).eyeHeight(3.2F)
+            .fireImmune().clientTrackingRange(16).updateInterval(1).build(entityKey("celestial_champion")));
+    public static final DeferredHolder<EntityType<?>, EntityType<CelestialSpikeEntity>> CELESTIAL_SPIKE = ENTITIES.register("celestial_spike",
+        () -> EntityType.Builder.<CelestialSpikeEntity>of(CelestialSpikeEntity::new, MobCategory.MISC).sized(1.15F, 2.3F)
+            .fireImmune().clientTrackingRange(12).updateInterval(2).build(entityKey("celestial_spike")));
+    public static final DeferredHolder<EntityType<?>, EntityType<CelestialTrapEntity>> CELESTIAL_TRAP = ENTITIES.register("celestial_trap",
+        () -> EntityType.Builder.<CelestialTrapEntity>of(CelestialTrapEntity::new, MobCategory.MISC).sized(0.95F, 1.55F)
+            .fireImmune().clientTrackingRange(12).updateInterval(1).build(entityKey("celestial_trap")));
+    public static final DeferredHolder<EntityType<?>, EntityType<CelestialGestaltEntity>> CELESTIAL_GESTALT = ENTITIES.register("celestial_gestalt",
+        () -> EntityType.Builder.<CelestialGestaltEntity>of(CelestialGestaltEntity::new, MobCategory.MISC).sized(0.85F, 1.15F)
+            .fireImmune().clientTrackingRange(12).updateInterval(1).build(entityKey("celestial_gestalt")));
+    public static final DeferredHolder<EntityType<?>, EntityType<CelestialHazardEntity>> CELESTIAL_HAZARD = ENTITIES.register("celestial_hazard",
+        () -> EntityType.Builder.<CelestialHazardEntity>of(CelestialHazardEntity::new, MobCategory.MISC).sized(0.5F, 0.5F)
+            .fireImmune().clientTrackingRange(16).updateInterval(1).build(entityKey("celestial_hazard")));
+    public static final DeferredHolder<EntityType<?>, EntityType<CelestialOrbCorpseEntity>> CELESTIAL_ORB_CORPSE = ENTITIES.register("celestial_orb_corpse",
+        () -> EntityType.Builder.<CelestialOrbCorpseEntity>of(CelestialOrbCorpseEntity::new, MobCategory.MISC).sized(1.3F, 1.3F)
+            .fireImmune().clientTrackingRange(12).updateInterval(2).build(entityKey("celestial_orb_corpse")));
 
     public static final DeferredHolder<SoundEvent, SoundEvent> DANCER_MUSIC_PHASE1 = music("music.cogwork_dancer_phase1");
     public static final DeferredHolder<SoundEvent, SoundEvent> DANCER_MUSIC_PHASE2 = music("music.cogwork_dancer_phase2");
@@ -230,6 +258,31 @@ public final class MyriadCalamity {
     public static final DeferredHolder<SoundEvent, SoundEvent> ZOMBOSS_TOMBSTONE_RISE = music("entity.zomboss.tombstone");
     public static final DeferredHolder<SoundEvent, SoundEvent> ZOMBOSS_HURT = music("entity.zomboss.hurt");
     public static final DeferredHolder<SoundEvent, SoundEvent> ZOMBOSS_DEFEAT = music("entity.zomboss.defeat");
+    public static final DeferredHolder<SoundEvent, SoundEvent> CELESTIAL_MUSIC_P1 = music("music.celestial_champion_phase1");
+    public static final DeferredHolder<SoundEvent, SoundEvent> CELESTIAL_MUSIC_P2 = music("music.celestial_champion_phase2");
+    public static final DeferredHolder<SoundEvent, SoundEvent> CELESTIAL_MUSIC_P3 = music("music.celestial_champion_phase3");
+    public static final DeferredHolder<SoundEvent, SoundEvent> CELESTIAL_FALL_PRE = music("entity.celestial_champion.fall_pre");
+    public static final DeferredHolder<SoundEvent, SoundEvent> CELESTIAL_P1_SPAWN = music("entity.celestial_champion.p1_spawn");
+    public static final DeferredHolder<SoundEvent, SoundEvent> CELESTIAL_P2_SPAWN = music("entity.celestial_champion.p2_spawn");
+    public static final DeferredHolder<SoundEvent, SoundEvent> CELESTIAL_P3_SPAWN = music("entity.celestial_champion.p3_spawn");
+    public static final DeferredHolder<SoundEvent, SoundEvent> CELESTIAL_P1_DEATH = music("entity.celestial_champion.p1_death");
+    public static final DeferredHolder<SoundEvent, SoundEvent> CELESTIAL_P2_DEATH = music("entity.celestial_champion.p2_death");
+    public static final DeferredHolder<SoundEvent, SoundEvent> CELESTIAL_P3_DEATH = music("entity.celestial_champion.p3_death");
+    public static final DeferredHolder<SoundEvent, SoundEvent> CELESTIAL_SLAM = music("entity.celestial_champion.slam");
+    public static final DeferredHolder<SoundEvent, SoundEvent> CELESTIAL_ROLL_BOUNCE = music("entity.celestial_champion.roll_bounce");
+    public static final DeferredHolder<SoundEvent, SoundEvent> CELESTIAL_SHIELD = music("entity.celestial_champion.shield");
+    public static final DeferredHolder<SoundEvent, SoundEvent> CELESTIAL_STEP = music("entity.celestial_champion.step");
+    public static final DeferredHolder<SoundEvent, SoundEvent> CELESTIAL_CHOP = music("entity.celestial_champion.chop");
+    public static final DeferredHolder<SoundEvent, SoundEvent> CELESTIAL_SPIKE_PRE = music("entity.celestial_champion.spike_pre");
+    public static final DeferredHolder<SoundEvent, SoundEvent> CELESTIAL_SPIKE_ERUPT = music("entity.celestial_champion.spike_erupt");
+    public static final DeferredHolder<SoundEvent, SoundEvent> CELESTIAL_SPIN = music("entity.celestial_champion.spin");
+    public static final DeferredHolder<SoundEvent, SoundEvent> CELESTIAL_SUMMON = music("entity.celestial_champion.summon");
+    public static final DeferredHolder<SoundEvent, SoundEvent> CELESTIAL_SPELL_CAST = music("entity.celestial_champion.spell_cast");
+    public static final DeferredHolder<SoundEvent, SoundEvent> CELESTIAL_STAB = music("entity.celestial_champion.stab");
+    public static final DeferredHolder<SoundEvent, SoundEvent> CELESTIAL_BEAM = music("entity.celestial_champion.beam");
+    public static final DeferredHolder<SoundEvent, SoundEvent> CELESTIAL_SKYBEAM = music("entity.celestial_champion.skybeam");
+    public static final DeferredHolder<SoundEvent, SoundEvent> CELESTIAL_TRAP_PULSE = music("entity.celestial_champion.trap_pulse");
+    public static final DeferredHolder<SoundEvent, SoundEvent> CELESTIAL_SCREAM = music("entity.celestial_champion.scream");
 
     public static final DeferredItem<Item> CORE = ITEMS.registerSimpleItem("cogwork_heart", p -> p.rarity(Rarity.RARE));
     public static final DeferredItem<WindingKeyItem> KEY = ITEMS.registerItem("winding_key", WindingKeyItem::new,
@@ -268,6 +321,13 @@ public final class MyriadCalamity {
         p -> p.durability(64).rarity(Rarity.UNCOMMON).attributes(HulkHammerItem.attributes())
             .component(DataComponents.TOOL, HulkHammerItem.tool())
             .component(DataComponents.WEAPON, HulkHammerItem.weapon()));
+    public static final DeferredItem<CelestialOrbItem> CELESTIAL_ORB = ITEMS.registerItem("celestial_orb", CelestialOrbItem::new,
+        p -> p.stacksTo(16).rarity(Rarity.EPIC));
+    public static final DeferredItem<EnlightenedCrownItem> ENLIGHTENED_CROWN = ITEMS.registerItem("enlightened_crown", EnlightenedCrownItem::new);
+    public static final DeferredItem<Item> MOONGLASS_SHARD = ITEMS.registerSimpleItem("moonglass_shard", p -> p.rarity(Rarity.UNCOMMON));
+    public static final DeferredItem<Item> CHARGED_MOONGLASS = ITEMS.registerSimpleItem("charged_moonglass", p -> p.rarity(Rarity.RARE));
+    public static final DeferredItem<SpawnEggItem> CELESTIAL_CHAMPION_EGG = ITEMS.registerItem("celestial_champion_spawn_egg", SpawnEggItem::new,
+        p -> p.spawnEgg(CELESTIAL_CHAMPION.get()));
 
     public static final DeferredHolder<CreativeModeTab, CreativeModeTab> TAB = TABS.register("main", () -> CreativeModeTab.builder()
         .title(Component.translatable("itemGroup." + ID)).icon(() -> KEY.get().getDefaultInstance())
@@ -278,6 +338,9 @@ public final class MyriadCalamity {
             output.accept(CHALLENGE_LETTER.get()); output.accept(LAN_BROADCAST.get()); output.accept(DEBUG_PROJECTILE_STICK.get());
             output.accept(MUTANT_ZOMBIE_EGG.get()); output.accept(MUTANT_SKELETON_EGG.get());
             output.accept(STEVE_SPAWN_EGG.get());
+            output.accept(CELESTIAL_ORB.get()); output.accept(ENLIGHTENED_CROWN.get());
+            output.accept(MOONGLASS_SHARD.get()); output.accept(CHARGED_MOONGLASS.get());
+            output.accept(CELESTIAL_CHAMPION_EGG.get());
         }).build());
 
     public MyriadCalamity(IEventBus bus, ModContainer modContainer) {
@@ -317,6 +380,7 @@ public final class MyriadCalamity {
         event.put(MUTANT_ZOMBIE.get(), MutantZombie.registerAttributes().build());
         event.put(MUTANT_SKELETON.get(), MutantSkeleton.registerAttributes().build());
         event.put(STEVE.get(), SteveBoss.attributes().build());
+        event.put(CELESTIAL_CHAMPION.get(), CelestialChampion.createAttributes().build());
     }
 
     private static DeferredHolder<SoundEvent, SoundEvent> music(String path) {

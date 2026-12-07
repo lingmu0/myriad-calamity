@@ -212,8 +212,25 @@ public final class ZombossRoomClipTest {
                 }
                 BakedAnimations baked = loader.bakeGeckoLibAnimationsFile(
                     Identifier.fromNamespaceAndPath("myriad_calamity", rel), json, MathParser.createWithDeduplication());
+                boolean require60Hz = !entry.getKey().equals("mutant_arrow") && !entry.getKey().equals("mutant_skeleton_parts");
                 for (String clip : entry.getValue()) {
-                    check(baked.getAnimation(clip) != null, "GeckoLib baked animation " + entry.getKey() + "/" + clip);
+                    Animation anim = baked.getAnimation(clip);
+                    check(anim != null, "GeckoLib baked animation " + entry.getKey() + "/" + clip);
+                    if (require60Hz && anim != null) {
+                        boolean hasDenseTrack = false;
+                        for (var boneAnim : anim.boneAnimations()) {
+                            if (boneAnim.positionKeyFrames().xKeyframes().length >= 16
+                                    || boneAnim.positionKeyFrames().yKeyframes().length >= 16
+                                    || boneAnim.positionKeyFrames().zKeyframes().length >= 16
+                                    || boneAnim.rotationKeyFrames().xKeyframes().length >= 16
+                                    || boneAnim.rotationKeyFrames().yKeyframes().length >= 16
+                                    || boneAnim.rotationKeyFrames().zKeyframes().length >= 16) {
+                                hasDenseTrack = true;
+                                break;
+                            }
+                        }
+                        check(hasDenseTrack, "Animation " + entry.getKey() + "/" + clip + " must be 60Hz curve-baked");
+                    }
                 }
                 if (entry.getKey().equals("zomboss_head")) {
                     verifyHeadDeath(Objects.requireNonNull(headModel), baked.getAnimation("death"));

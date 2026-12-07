@@ -13,9 +13,11 @@ import net.minecraft.network.syncher.EntityDataAccessor;
 import net.minecraft.network.syncher.EntityDataSerializers;
 import net.minecraft.network.syncher.SynchedEntityData;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.util.Mth;
 import net.minecraft.world.damagesource.DamageSource;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
+import net.minecraft.world.entity.InterpolationHandler;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.phys.AABB;
@@ -25,7 +27,7 @@ import net.xuwu.myriadcalamity.MyriadCalamity;
 /** A wandering Cloud-Sea Tornado with a damaging core and an outer updraft that lifts challengers over sweeps. */
 public final class SakuraTornadoEntity extends Entity {
     private static final EntityDataAccessor<Integer> DATA_MAX_AGE = SynchedEntityData.defineId(SakuraTornadoEntity.class, EntityDataSerializers.INT);
-    private static final EntityDataAccessor<Integer> DATA_AGE = SynchedEntityData.defineId(SakuraTornadoEntity.class, EntityDataSerializers.INT);
+    private static final EntityDataAccessor<Long> DATA_SPAWN_TICK = SynchedEntityData.defineId(SakuraTornadoEntity.class, EntityDataSerializers.LONG);
 
     private UUID ownerId;
     private double orbitCenterX = 0.5, orbitCenterZ = 0.5;
@@ -33,11 +35,21 @@ public final class SakuraTornadoEntity extends Entity {
     private double orbitAngle = 0.0;
     private double angularSpeed = 0.014;
     private float coreDamage = 7.0F;
+    private int serverAge = 0;
     private final Map<UUID, Integer> hitCooldowns = new HashMap<>();
+
+    // Client-side strictly monotonic animation clock & smooth multi-step network position interpolation
+    private final InterpolationHandler interpolation = new InterpolationHandler(this, 2);
+    private boolean clientAgeInit = false;
+    private boolean clientAgeSynced = false;
+    private int clientAge = 0;
 
     public SakuraTornadoEntity(EntityType<? extends SakuraTornadoEntity> type, Level level) {
         super(type, level);
         this.noPhysics = true;
+        if (!level.isClientSide()) {
+            entityData.set(DATA_SPAWN_TICK, level.getGameTime());
+        }
     }
 
     public static SakuraTornadoEntity create(Level level, DivineDragon owner,
@@ -52,31 +64,81 @@ public final class SakuraTornadoEntity extends Entity {
         t.orbitAngle = orbitAngle;
         t.angularSpeed = angularSpeed;
         t.coreDamage = coreDamage;
+        t.serverAge = 0;
         t.setPos(spawnX, floorY, spawnZ);
+        t.xo = spawnX;
+        t.yo = floorY;
+        t.zo = spawnZ;
         t.entityData.set(DATA_MAX_AGE, maxAge);
-        t.entityData.set(DATA_AGE, 0);
+        t.entityData.set(DATA_SPAWN_TICK, level.getGameTime());
         return t;
     }
 
     @Override
     protected void defineSynchedData(SynchedEntityData.Builder builder) {
         builder.define(DATA_MAX_AGE, 240);
-        builder.define(DATA_AGE, 0);
+        builder.define(DATA_SPAWN_TICK, -1L);
+    }
+
+    @Override
+    public void onSyncedDataUpdated(EntityDataAccessor<?> key) {
+        super.onSyncedDataUpdated(key);
+        if (DATA_SPAWN_TICK.equals(key) && level().isClientSide() && !clientAgeSynced) {
+            long spawnTick = entityData.get(DATA_SPAWN_TICK);
+            if (spawnTick >= 0L) {
+                int synced = Mth.clamp((int) (level().getGameTime() - spawnTick), 0, Math.max(0, maxAge()));
+                if (!clientAgeInit || Math.abs(synced - clientAge) > 3) {
+                    clientAge = synced;
+                }
+                clientAgeInit = true;
+                clientAgeSynced = true;
+            }
+        }
     }
 
     public int maxAge() { return entityData.get(DATA_MAX_AGE); }
-    public float age(float partial) { return entityData.get(DATA_AGE) + partial; }
+
+    private void ensureClientAgeInit() {
+        if (!clientAgeInit) {
+            long spawnTick = entityData.get(DATA_SPAWN_TICK);
+            if (spawnTick >= 0L) {
+                clientAge = Mth.clamp((int) (level().getGameTime() - spawnTick), 0, Math.max(0, maxAge()));
+                clientAgeSynced = true;
+            } else {
+                clientAge = 0;
+            }
+            clientAgeInit = true;
+        }
+    }
+
+    /** Strictly monotonic sub-tick age for silky 120+ FPS tornado animation without network sawtooth jitter. */
+    public float age(float partial) {
+        if (level().isClientSide()) {
+            ensureClientAgeInit();
+            return clientAge + partial;
+        }
+        return serverAge + partial;
+    }
+
     public float lifeProgress(float partial) { return Math.min(1.0F, age(partial) / Math.max(1, maxAge())); }
+
+    @Override
+    public InterpolationHandler getInterpolation() { return interpolation; }
 
     @Override
     public void tick() {
         super.tick();
         if (level().isClientSide()) {
+            if (!clientAgeInit) {
+                ensureClientAgeInit();
+            } else {
+                clientAge++;
+            }
+            interpolation.interpolate();
             spawnClientParticles();
             return;
         }
-        int age = entityData.get(DATA_AGE) + 1;
-        entityData.set(DATA_AGE, age);
+        int age = ++serverAge;
 
         // Gently wander along the arena combat ring (r = 44..78)
         orbitAngle += angularSpeed;
@@ -169,7 +231,8 @@ public final class SakuraTornadoEntity extends Entity {
         angularSpeed = tag.getDoubleOr("AngSpd", 0.0);
         coreDamage = tag.getFloatOr("Damage", 0F);
         entityData.set(DATA_MAX_AGE, tag.getIntOr("MaxAge", 0));
-        entityData.set(DATA_AGE, tag.getIntOr("Age", 0));
+        serverAge = Math.max(0, tag.getIntOr("Age", 0));
+        entityData.set(DATA_SPAWN_TICK, level().getGameTime() - serverAge);
     }
 
     @Override
@@ -182,7 +245,7 @@ public final class SakuraTornadoEntity extends Entity {
         tag.putDouble("AngSpd", angularSpeed);
         tag.putFloat("Damage", coreDamage);
         tag.putInt("MaxAge", maxAge());
-        tag.putInt("Age", entityData.get(DATA_AGE));
+        tag.putInt("Age", serverAge);
     }
 
 }

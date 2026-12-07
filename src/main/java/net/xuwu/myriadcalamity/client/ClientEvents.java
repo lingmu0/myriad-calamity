@@ -6,8 +6,11 @@ import java.util.List;
 import java.util.UUID;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
+import net.minecraft.client.player.AbstractClientPlayer;
 import net.minecraft.client.renderer.entity.NoopRenderer;
 import net.minecraft.client.renderer.entity.ThrownItemRenderer;
+import net.minecraft.client.renderer.entity.player.AvatarRenderer;
+import net.minecraft.world.entity.player.PlayerModelType;
 import net.minecraft.client.resources.sounds.AbstractTickableSoundInstance;
 import net.minecraft.client.resources.sounds.SoundInstance;
 import net.minecraft.sounds.SoundEvent;
@@ -24,6 +27,7 @@ import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.common.EventBusSubscriber;
 import net.neoforged.fml.event.lifecycle.FMLClientSetupEvent;
 import net.xuwu.myriadcalamity.MyriadCalamity;
+import net.xuwu.myriadcalamity.entity.CelestialChampion;
 import net.xuwu.myriadcalamity.entity.CogworkDancer;
 import net.xuwu.myriadcalamity.entity.DivineDragon;
 import net.xuwu.myriadcalamity.entity.YangJian;
@@ -44,6 +48,7 @@ public final class ClientEvents {
     private static final int SOURCE_YANG_JIAN = 2;
     private static final int SOURCE_DIVINE_DRAGON = 3;
     private static final int SOURCE_ZOMBOSS = 4;
+    private static final int SOURCE_CELESTIAL = 5;
 
     // Exact measured Vorbis stream lengths in 20-TPS ticks for seamless tail-to-head loop crossfading
     private static final int TICKS_DIVINE_DRAGON_P1 = 2691;
@@ -54,6 +59,9 @@ public final class ClientEvents {
     private static final int TICKS_DANCER_P4 = 760;
     private static final int TICKS_YANG_JIAN_MAIN = 8508;
     private static final int TICKS_ZOMBOSS_BATTLE = 2490;
+    private static final int TICKS_CELESTIAL_P1 = 2212;
+    private static final int TICKS_CELESTIAL_P2 = 2168;
+    private static final int TICKS_CELESTIAL_P3 = 2010;
 
     private static CrossfadingMusicInstance battleMusic;
     private static final List<CrossfadingMusicInstance> fadingOutTracks = new ArrayList<>();
@@ -99,6 +107,22 @@ public final class ClientEvents {
         event.registerEntityRenderer(MyriadCalamity.STEVE.get(), SteveBossRenderer::new);
         event.registerEntityRenderer(MyriadCalamity.STEVE_HOOK.get(), SteveFishingHookRenderer::new);
         event.registerEntityRenderer(MyriadCalamity.STEVE_PEARL.get(), ThrownItemRenderer::new);
+        event.registerEntityRenderer(MyriadCalamity.CELESTIAL_CHAMPION.get(), CelestialChampionRenderer::new);
+        event.registerEntityRenderer(MyriadCalamity.CELESTIAL_SPIKE.get(), CelestialChampionRenderer.SpikeRenderer::new);
+        event.registerEntityRenderer(MyriadCalamity.CELESTIAL_TRAP.get(), CelestialChampionRenderer.TrapRenderer::new);
+        event.registerEntityRenderer(MyriadCalamity.CELESTIAL_GESTALT.get(), CelestialChampionRenderer.GestaltRenderer::new);
+        event.registerEntityRenderer(MyriadCalamity.CELESTIAL_HAZARD.get(), CelestialChampionRenderer.HazardRenderer::new);
+        event.registerEntityRenderer(MyriadCalamity.CELESTIAL_ORB_CORPSE.get(), CelestialChampionRenderer.OrbCorpseRenderer::new);
+    }
+
+    @SubscribeEvent
+    public static void addPlayerLayers(EntityRenderersEvent.AddLayers event) {
+        for (PlayerModelType skin : event.getSkins()) {
+            AvatarRenderer<AbstractClientPlayer> renderer = event.getPlayerRenderer(skin);
+            if (renderer != null) {
+                renderer.addLayer(new EnlightenedCrownLayer(renderer));
+            }
+        }
     }
 
     @SubscribeEvent
@@ -147,6 +171,8 @@ public final class ClientEvents {
         double nearestYangJianDistance = MUSIC_RANGE_SQUARED;
         Zomboss nearestZomboss = null;
         double nearestZombossDistance = MUSIC_RANGE_SQUARED;
+        CelestialChampion nearestCelestial = null;
+        double nearestCelestialDistance = MUSIC_RANGE_SQUARED;
         CogworkDancer nearestDancer = null;
         double nearestDancerDistance = MUSIC_RANGE_SQUARED;
         for (Entity entity : minecraft.level.entitiesForRendering()) {
@@ -168,6 +194,12 @@ public final class ClientEvents {
                     nearestZomboss = zomboss;
                     nearestZombossDistance = distance;
                 }
+            } else if (entity instanceof CelestialChampion celestial && celestial.isAlive() && !celestial.isDyingPhase3()) {
+                double distance = celestial.distanceToSqr(minecraft.player);
+                if (distance < nearestCelestialDistance) {
+                    nearestCelestial = celestial;
+                    nearestCelestialDistance = distance;
+                }
             } else if (entity instanceof CogworkDancer dancer && dancer.isAlive()) {
                 double distance = dancer.distanceToSqr(minecraft.player);
                 if (distance < nearestDancerDistance) {
@@ -186,6 +218,10 @@ public final class ClientEvents {
         }
         if (nearestZomboss != null) {
             playZombossMusic(minecraft, nearestZomboss);
+            return;
+        }
+        if (nearestCelestial != null) {
+            playCelestialMusic(minecraft, nearestCelestial);
             return;
         }
         if (nearestDancer == null) {
@@ -212,6 +248,34 @@ public final class ClientEvents {
             return;
         }
         checkLoopCrossfade(minecraft, track, TICKS_ZOMBOSS_BATTLE);
+    }
+
+    private static void playCelestialMusic(Minecraft minecraft, CelestialChampion boss) {
+        int phase = Mth.clamp(boss.phase(), 1, 3);
+        minecraft.getMusicManager().stopPlaying();
+        boolean sameBoss = musicSource == SOURCE_CELESTIAL && musicEntity != null && musicEntity.equals(boss.getUUID());
+        boolean active = isTrackHealthy(minecraft);
+        SoundEvent track = switch (phase) {
+            case 2 -> MyriadCalamity.CELESTIAL_MUSIC_P2.get();
+            case 3 -> MyriadCalamity.CELESTIAL_MUSIC_P3.get();
+            default -> MyriadCalamity.CELESTIAL_MUSIC_P1.get();
+        };
+        int durationTicks = switch (phase) {
+            case 2 -> TICKS_CELESTIAL_P2;
+            case 3 -> TICKS_CELESTIAL_P3;
+            default -> TICKS_CELESTIAL_P1;
+        };
+        if (BattleMusicRules.restartCelestialTrack(musicLevel == minecraft.level, sameBoss, active, musicPhase, phase)) {
+            int fadeTicks = (sameBoss && musicLevel == minecraft.level) ? BattleMusicRules.PHASE_CROSSFADE_TICKS : 24;
+            fadeOutCurrentOnly(fadeTicks);
+            musicLevel = minecraft.level;
+            musicEntity = boss.getUUID();
+            musicPhase = phase;
+            musicSource = SOURCE_CELESTIAL;
+            startTrack(minecraft, track, durationTicks, fadeTicks);
+            return;
+        }
+        checkLoopCrossfade(minecraft, track, durationTicks);
     }
 
     private static void playDivineDragonMusic(Minecraft minecraft, DivineDragon boss) {

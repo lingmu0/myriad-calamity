@@ -2,6 +2,7 @@ package net.xuwu.myriadcalamity.mutant.client.renderer.entity;
 
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.math.Axis;
+import java.util.UUID;
 import net.minecraft.client.renderer.SubmitNodeCollector;
 import net.minecraft.client.renderer.entity.EntityRenderer;
 import net.minecraft.client.renderer.entity.EntityRendererProvider;
@@ -20,12 +21,15 @@ public class MutantSkeletonRenderer extends EntityRenderer<MutantSkeleton, Mutan
     public static final Identifier TEXTURE_LOCATION = MyriadCalamity.id("textures/entity/mutant_skeleton.png");
 
     public static final class State extends EntityRenderState {
+        UUID ownerKey;
         boolean hidden;
         float bodyYaw;
         float extraYawRad;
         float extraPitchRad;
         String clip = "idle";
         float seconds;
+        float clockTicks;
+        float blendTicks;
         int overlay = OverlayTexture.NO_OVERLAY;
     }
 
@@ -77,22 +81,28 @@ public class MutantSkeletonRenderer extends EntityRenderer<MutantSkeleton, Mutan
         }
 
         boolean hurt = entity.hurtTime > 0 || entity.deathTime > 0;
+        state.ownerKey = entity.getUUID();
         state.bodyYaw = bodyYaw;
         state.extraYawRad = applyHeadLook ? -netHeadYaw * Mth.DEG_TO_RAD : 0.0F;
         state.extraPitchRad = applyHeadLook ? -headPitch * Mth.DEG_TO_RAD : 0.0F;
         state.clip = clip;
         state.seconds = seconds;
+        state.clockTicks = entity.tickCount + partialTick;
+        state.blendTicks = clip.equals("idle") || clip.equals("walk") ? 5.0F : 3.0F;
         state.overlay = OverlayTexture.pack(OverlayTexture.u(0.0F), OverlayTexture.v(hurt));
     }
 
     @Override
     public void submit(State state, PoseStack poseStack, SubmitNodeCollector collector, CameraRenderState camera) {
         if (!state.hidden) {
+            UUID ownerKey = state.ownerKey;
             float bodyYaw = state.bodyYaw;
             float extraYawRad = state.extraYawRad;
             float extraPitchRad = state.extraPitchRad;
             String clip = state.clip;
             float seconds = state.seconds;
+            float clockTicks = state.clockTicks;
+            float blendTicks = state.blendTicks;
             int overlay = state.overlay;
             int packedLight = state.lightCoords;
             collector.submitCustomGeometry(poseStack, RenderTypes.entityCutout(TEXTURE_LOCATION), (entry, vertices) -> {
@@ -100,7 +110,8 @@ public class MutantSkeletonRenderer extends EntityRenderer<MutantSkeleton, Mutan
                 worldPose.last().set(entry);
                 PoseStack modelSpace = new PoseStack();
                 modelSpace.mulPose(Axis.YP.rotationDegrees(180.0F - bodyYaw));
-                ZombossGeoRenderer.render("mutant_skeleton", "mutant_skeleton", clip, seconds,
+                ZombossGeoRenderer.render(ownerKey, clip, clockTicks, blendTicks,
+                    "mutant_skeleton", "mutant_skeleton", clip, seconds,
                     worldPose, modelSpace, vertices, null, packedLight, overlay, 0xFFFFFFFF,
                     null, extraYawRad, extraPitchRad);
             });

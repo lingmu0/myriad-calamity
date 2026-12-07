@@ -3,37 +3,58 @@ package net.xuwu.myriadcalamity.client;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
 import net.minecraft.client.renderer.entity.EntityRendererProvider;
+import net.minecraft.client.renderer.rendertype.RenderType;
 import net.minecraft.client.renderer.rendertype.RenderTypes;
 import net.minecraft.client.renderer.texture.OverlayTexture;
 import net.minecraft.resources.Identifier;
 import net.minecraft.util.LightCoordsUtil;
 import net.minecraft.util.Mth;
 import net.minecraft.world.phys.AABB;
-import net.minecraft.world.phys.Vec3;
 import net.xuwu.myriadcalamity.MyriadCalamity;
 import net.xuwu.myriadcalamity.entity.DivineDragonMath;
 import net.xuwu.myriadcalamity.entity.SakuraTornadoEntity;
 
-/** Volumetric UV-scrolling 3D game-VFX wind tornado renderer for Divine Dragon. */
+/**
+ * High-FPS zero-allocation volumetric UV-scrolling 3D wind tornado renderer for Divine Dragon.
+ * Uses single-pass NO_CULL translucent/emissive layers, precomputed hourglass profile LUTs, primitive scratch
+ * ring buffers (zero per-frame heap allocations), and 2-tier distance LOD for 7-9 simultaneous tornadoes.
+ */
 public final class SakuraTornadoRenderer extends CombatEntityRenderer<SakuraTornadoEntity> {
     private static final Identifier WIND_TEX = MyriadCalamity.id("textures/effect/sakura_tornado_wind.png");
     private static final Identifier STREAK_TEX = MyriadCalamity.id("textures/effect/sakura_tornado_streak.png");
     private static final Identifier PETAL_TEX = MyriadCalamity.id("textures/effect/sakura_tornado_petal.png");
 
-    private static final double HEIGHT = DivineDragonMath.TORNADO_HEIGHT;
-    private static final double CORE_RADIUS = DivineDragonMath.TORNADO_CORE_RADIUS;
-    private static final double UPDRAFT_RADIUS = DivineDragonMath.TORNADO_UPDRAFT_RADIUS;
-    private static final double TAU = Math.PI * 2.0;
+    private static final float HEIGHT = (float) DivineDragonMath.TORNADO_HEIGHT;
+    private static final float CORE_RADIUS = (float) DivineDragonMath.TORNADO_CORE_RADIUS;
+    private static final float UPDRAFT_RADIUS = (float) DivineDragonMath.TORNADO_UPDRAFT_RADIUS;
+    private static final float TAU = Mth.TWO_PI;
+    private static final double FAR_LOD_DIST_SQR = 62.0D * 62.0D;
 
-    private static final int SHELL_BANDS = 28;
-    private static final int SHELL_SIDES = 40;
-    private static final int COLLAR_COUNT = 12;
-    private static final int COLLAR_STEPS = 30;
-    private static final int INTAKE_COUNT = 10;
-    private static final int INTAKE_STEPS = 22;
-    private static final int STREAMLINE_COUNT = 6;
-    private static final int STREAMLINE_STEPS = 44;
-    private static final int PETAL_COUNT = 64;
+    // Near / Far LOD tessellation constants (cuts per-frame quads ~3.5x-7x across 7-9 active tornadoes)
+    private static final int SHELL_BANDS_NEAR = 18;
+    private static final int SHELL_SIDES_NEAR = 24;
+    private static final int SHELL_BANDS_FAR = 12;
+    private static final int SHELL_SIDES_FAR = 16;
+    private static final int SKIRT_RINGS_NEAR = 6;
+    private static final int SKIRT_SIDES_NEAR = 24;
+    private static final int SKIRT_RINGS_FAR = 4;
+    private static final int SKIRT_SIDES_FAR = 16;
+    private static final int COLLAR_COUNT_NEAR = 10;
+    private static final int COLLAR_STEPS_NEAR = 18;
+    private static final int COLLAR_COUNT_FAR = 7;
+    private static final int COLLAR_STEPS_FAR = 12;
+    private static final int INTAKE_COUNT_NEAR = 8;
+    private static final int INTAKE_STEPS_NEAR = 12;
+    private static final int INTAKE_COUNT_FAR = 6;
+    private static final int INTAKE_STEPS_FAR = 8;
+    private static final int STREAMLINE_COUNT_NEAR = 6;
+    private static final int STREAMLINE_STEPS_NEAR = 24;
+    private static final int STREAMLINE_COUNT_FAR = 4;
+    private static final int STREAMLINE_STEPS_FAR = 16;
+    private static final int RING_SEGS_NEAR = 32;
+    private static final int RING_SEGS_FAR = 24;
+    private static final int PETAL_COUNT_NEAR = 48;
+    private static final int PETAL_COUNT_FAR = 24;
 
     private static final int RGB_CORE_MIST = 0x9EF5D8;
     private static final int RGB_MAIN_WIND = 0x72E4BE;
@@ -45,6 +66,52 @@ public final class SakuraTornadoRenderer extends CombatEntityRenderer<SakuraTorn
     private static final int RGB_JADE_RING = 0x62E5BA;
     private static final int RGB_CORE_RING = 0xD8FFF0;
 
+    // Precomputed profile LUTs (256 intervals -> eliminates ~15k Math.pow calls per tornado per frame)
+    private static final int LUT_STEPS = 256;
+    private static final float[] FUNNEL_R_LUT = new float[LUT_STEPS + 1];
+    private static final float[] AXIS_AMP_LUT = new float[LUT_STEPS + 1];
+    private static final float[] SHELL_ENV_LUT = new float[LUT_STEPS + 1];
+    private static final float[] END_FADE_LUT = new float[LUT_STEPS + 1];
+    private static final float[] COS_24 = new float[25];
+    private static final float[] SIN_24 = new float[25];
+    private static final float[] COS_16 = new float[17];
+    private static final float[] SIN_16 = new float[17];
+    private static final float[] ANG_24 = new float[25];
+    private static final float[] ANG_16 = new float[17];
+
+    static {
+        for (int i = 0; i <= LUT_STEPS; i++) {
+            double u = i / (double) LUT_STEPS;
+            double baseFlare = 4.6 * Math.pow(Math.max(0.0, 1.0 - u / 0.22), 2.2);
+            double crownBloom = 2.6 * Math.pow(Math.max(0.0, (u - 0.65) / 0.35), 2.0);
+            FUNNEL_R_LUT[i] = (float) (3.4 + 5.6 * Math.pow(u, 0.95) + baseFlare + crownBloom);
+            AXIS_AMP_LUT[i] = (float) (1.65 * Math.pow(u, 1.35));
+            double ef = (u > 0.0 && u < 1.0) ? Math.sin(Math.PI * u) : 0.0;
+            END_FADE_LUT[i] = (float) ef;
+            SHELL_ENV_LUT[i] = (float) (Math.pow(ef, 1.35) * (0.78 + 0.22 * Math.sin(u * Math.PI * 0.85)));
+        }
+        for (int i = 0; i <= 24; i++) {
+            float a = (i % 24) * TAU / 24.0F;
+            ANG_24[i] = a;
+            COS_24[i] = Mth.cos(a);
+            SIN_24[i] = Mth.sin(a);
+        }
+        for (int i = 0; i <= 16; i++) {
+            float a = (i % 16) * TAU / 16.0F;
+            ANG_16[i] = a;
+            COS_16[i] = Mth.cos(a);
+            SIN_16[i] = Mth.sin(a);
+        }
+    }
+
+    // Reusable per-renderer primitive scratch buffers (render thread only -> zero GC allocations!)
+    private final float[] ringAX = new float[SHELL_SIDES_NEAR + 1];
+    private final float[] ringAY = new float[SHELL_SIDES_NEAR + 1];
+    private final float[] ringAZ = new float[SHELL_SIDES_NEAR + 1];
+    private final float[] ringBX = new float[SHELL_SIDES_NEAR + 1];
+    private final float[] ringBY = new float[SHELL_SIDES_NEAR + 1];
+    private final float[] ringBZ = new float[SHELL_SIDES_NEAR + 1];
+
     public SakuraTornadoRenderer(EntityRendererProvider.Context context) {
         super(context);
         this.shadowRadius = 0.0F;
@@ -53,419 +120,503 @@ public final class SakuraTornadoRenderer extends CombatEntityRenderer<SakuraTorn
     @Override
     protected void collect(SakuraTornadoEntity tornado, float partial, PoseStack pose,
                            CombatGeometry buffers, int packedLight) {
-        double age = tornado.age(partial);
-        double life = tornado.lifeProgress(partial);
-        double fade = Math.min(1.0, age / 14.0) * Math.min(1.0, (1.0 - life) / 0.12);
-        if (fade <= 0.01) return;
+        float age = tornado.age(partial);
+        float life = tornado.lifeProgress(partial);
+        float fade = Math.min(1.0F, age / 14.0F) * Math.min(1.0F, (1.0F - life) / 0.12F);
+        if (fade <= 0.01F) return;
 
         boolean shaders = ShaderPackSupport.active();
+        boolean far = this.entityRenderDispatcher.camera != null
+            && this.entityRenderDispatcher.distanceToSqr(tornado) > FAR_LOD_DIST_SQR;
         // Soft sky-lit lightmap keeps shaders lush & natural without neon white blowout.
         int mistLight = shaders ? LightCoordsUtil.pack(4, 15) : LightCoordsUtil.FULL_BRIGHT;
-        double spin = age * 0.25;
+        float spin = age * 0.25F;
+
+        int shellBands = far ? SHELL_BANDS_FAR : SHELL_BANDS_NEAR;
+        int shellSides = far ? SHELL_SIDES_FAR : SHELL_SIDES_NEAR;
+        int skirtRings = far ? SKIRT_RINGS_FAR : SKIRT_RINGS_NEAR;
+        int skirtSides = far ? SKIRT_SIDES_FAR : SKIRT_SIDES_NEAR;
+        int collarCount = far ? COLLAR_COUNT_FAR : COLLAR_COUNT_NEAR;
+        int collarSteps = far ? COLLAR_STEPS_FAR : COLLAR_STEPS_NEAR;
+        int intakeCount = far ? INTAKE_COUNT_FAR : INTAKE_COUNT_NEAR;
+        int intakeSteps = far ? INTAKE_STEPS_FAR : INTAKE_STEPS_NEAR;
+        int streamCount = far ? STREAMLINE_COUNT_FAR : STREAMLINE_COUNT_NEAR;
+        int streamSteps = far ? STREAMLINE_STEPS_FAR : STREAMLINE_STEPS_NEAR;
+        int ringSegs = far ? RING_SEGS_FAR : RING_SEGS_NEAR;
+        int petalCount = far ? PETAL_COUNT_FAR : PETAL_COUNT_NEAR;
 
         // Pass 1: Volumetric UV-scrolling translucent wind funnels + sweeping 3D ground vortex skirt
-        buffers.mesh(pose, RenderTypes.entityTranslucent(WIND_TEX), (stack, windMist) -> {
+        buffers.mesh(pose, RenderTypes.entityTranslucent(WIND_TEX, false), (stack, windMist) -> {
             PoseStack.Pose entry = stack.last();
-            drawFunnelLayer(windMist, entry, mistLight, age, spin, 0.48, 2.0, 2.2,
-                age * 0.072, age * 0.044, RGB_CORE_MIST, fade * (shaders ? 0.50 : 0.72), false);
-            drawFunnelLayer(windMist, entry, mistLight, age, spin, 0.84, 2.0, 1.8,
-                age * 0.048 + 0.35, age * 0.031, RGB_MAIN_WIND, fade * (shaders ? 0.36 : 0.56), false);
-            drawFunnelLayer(windMist, entry, mistLight, age, spin, 1.16, 1.0, 1.4,
-                age * 0.026 + 0.72, age * 0.018, RGB_OUTER_VEIL, fade * (shaders ? 0.18 : 0.30), false);
-            drawGroundSkirt(windMist, entry, mistLight, age, spin, fade * (shaders ? 0.40 : 0.58));
+            drawFunnelLayer(windMist, entry, mistLight, age, spin, shellBands, shellSides, 0.48F, 2.0F, 2.2F,
+                age * 0.072F, age * 0.044F, RGB_CORE_MIST, fade * (shaders ? 0.50F : 0.72F));
+            drawFunnelLayer(windMist, entry, mistLight, age, spin, shellBands, shellSides, 0.84F, 2.0F, 1.8F,
+                age * 0.048F + 0.35F, age * 0.031F, RGB_MAIN_WIND, fade * (shaders ? 0.36F : 0.56F));
+            if (!far) {
+                drawFunnelLayer(windMist, entry, mistLight, age, spin, shellBands, shellSides, 1.16F, 1.0F, 1.4F,
+                    age * 0.026F + 0.72F, age * 0.018F, RGB_OUTER_VEIL, fade * (shaders ? 0.18F : 0.30F));
+            }
+            drawGroundSkirt(windMist, entry, mistLight, age, spin, skirtRings, skirtSides,
+                fade * (shaders ? 0.40F : 0.58F));
         });
 
         // Pass 2: Sculpted 3D swirling cyclone wind-bands (collars) + sweeping ground intake gust blades
-        buffers.mesh(pose, RenderTypes.entityTranslucent(STREAK_TEX), (stack, streakMist) -> {
+        buffers.mesh(pose, RenderTypes.entityTranslucent(STREAK_TEX, false), (stack, streakMist) -> {
             PoseStack.Pose entry = stack.last();
-            drawCycloneCollars(streakMist, entry, mistLight, age, spin, fade * (shaders ? 0.52 : 0.74), false);
-            drawGroundIntakeBlades(streakMist, entry, mistLight, age, spin, fade * (shaders ? 0.48 : 0.68), false);
+            drawCycloneCollars(streakMist, entry, mistLight, age, spin, collarCount, collarSteps,
+                fade * (shaders ? 0.52F : 0.74F), false);
+            drawGroundIntakeBlades(streakMist, entry, mistLight, age, spin, intakeCount, intakeSteps,
+                fade * (shaders ? 0.48F : 0.68F), false);
         });
 
-        // Pass 3: 64 tumbling 3D notched sakura petals swept up the full 42-block cyclone
-        buffers.mesh(pose, RenderTypes.entityTranslucent(PETAL_TEX), (stack, petals) ->
-            drawOrbitingPetals(petals, stack.last(), mistLight, age, spin, fade * (shaders ? 0.84 : 0.96)));
+        // Pass 3: Tumbling 3D notched sakura petals swept up the full 42-block cyclone
+        buffers.mesh(pose, RenderTypes.entityTranslucent(PETAL_TEX, false), (stack, petals) ->
+            drawOrbitingPetals(petals, stack.last(), mistLight, age, spin, petalCount,
+                fade * (shaders ? 0.84F : 0.96F)));
 
-        // Pass 4: Luminous emissive inner wind-filament sheen
-        buffers.mesh(pose, RenderTypes.eyes(WIND_TEX), (stack, windGlow) ->
-            drawFunnelLayer(windGlow, stack.last(), LightCoordsUtil.FULL_BRIGHT, age, spin, 0.52, 2.0, 2.4,
-                age * 0.085 + 0.18, age * 0.052, RGB_WIND_BRIGHT, fade * (shaders ? 0.22 : 0.36), true));
+        // Pass 4: Luminous single-pass NO_CULL emissive inner wind-filament sheen
+        RenderType windGlowType = RenderTypes.entityTranslucentEmissive(WIND_TEX, false);
+        buffers.mesh(pose, windGlowType, (stack, windGlow) ->
+            drawFunnelLayer(windGlow, stack.last(), LightCoordsUtil.FULL_BRIGHT, age, spin, shellBands, shellSides,
+                0.52F, 2.0F, 2.4F, age * 0.085F + 0.18F, age * 0.052F, RGB_WIND_BRIGHT,
+                fade * (shaders ? 0.22F : 0.36F)));
 
-        // Pass 5: Luminous emissive cyclone collar crests, high-speed streamlines, and ground range rings
-        buffers.mesh(pose, RenderTypes.eyes(STREAK_TEX), (stack, streakGlow) -> {
+        // Pass 5: Luminous single-pass NO_CULL emissive cyclone collar crests, streamlines, and ground range rings
+        RenderType streakGlowType = RenderTypes.entityTranslucentEmissive(STREAK_TEX, false);
+        buffers.mesh(pose, streakGlowType, (stack, streakGlow) -> {
             PoseStack.Pose entry = stack.last();
-            drawCycloneCollars(streakGlow, entry, LightCoordsUtil.FULL_BRIGHT, age, spin, fade * (shaders ? 0.30 : 0.48), true);
-            drawHelicalStreamlines(streakGlow, entry, age, spin, fade * (shaders ? 0.38 : 0.62));
-            drawGroundIntakeBlades(streakGlow, entry, LightCoordsUtil.FULL_BRIGHT, age, spin, fade * (shaders ? 0.28 : 0.44), true);
-            drawGroundRangeRings(streakGlow, entry, spin, fade * (shaders ? 0.45 : 0.72));
+            drawCycloneCollars(streakGlow, entry, LightCoordsUtil.FULL_BRIGHT, age, spin, collarCount, collarSteps,
+                fade * (shaders ? 0.30F : 0.48F), true);
+            drawHelicalStreamlines(streakGlow, entry, age, spin, streamCount, streamSteps,
+                fade * (shaders ? 0.38F : 0.62F));
+            drawGroundIntakeBlades(streakGlow, entry, LightCoordsUtil.FULL_BRIGHT, age, spin, intakeCount, intakeSteps,
+                fade * (shaders ? 0.28F : 0.44F), true);
+            drawGroundRangeRings(streakGlow, entry, spin, ringSegs, fade * (shaders ? 0.45F : 0.72F));
         });
     }
 
-    /** Classic action-RPG hourglass cyclone silhouette: sweeping base skirt -> taut waist -> blooming crown. */
-    private static double funnelRadius(double u) {
-        double baseFlare = 4.6 * Math.pow(Math.max(0.0, 1.0 - u / 0.22), 2.2);
-        double crownBloom = 2.6 * Math.pow(Math.max(0.0, (u - 0.65) / 0.35), 2.0);
-        return 3.4 + 5.6 * Math.pow(u, 0.95) + baseFlare + crownBloom;
+    private static float sampleLut(float[] lut, float u) {
+        float clamped = Mth.clamp(u, 0.0F, 1.0F) * LUT_STEPS;
+        int idx = (int) clamped;
+        if (idx >= LUT_STEPS) return lut[LUT_STEPS];
+        float frac = clamped - idx;
+        return lut[idx] + (lut[idx + 1] - lut[idx]) * frac;
     }
 
-    /** Ground-anchored traveling S-curve sway so the 42-block vortex whips organically like living wind. */
-    private static Vec3 axisOffset(double u, double age) {
-        double amp = 1.65 * Math.pow(u, 1.35);
-        double phase = age * 0.105 - u * 4.1;
-        return new Vec3(Math.cos(phase) * amp, 0.0, Math.sin(phase) * amp);
+    private static float funnelRadius(float u) { return sampleLut(FUNNEL_R_LUT, u); }
+    private static float axisAmp(float u) { return sampleLut(AXIS_AMP_LUT, u); }
+    private static float shellEnv(float u) { return sampleLut(SHELL_ENV_LUT, u); }
+    private static float endFade(float t) { return sampleLut(END_FADE_LUT, t); }
+
+    private static float radialWave(float u, float angle, float spin) {
+        return 1.0F
+            + 0.075F * Mth.sin(3.0F * angle - u * 10.0F - spin * 1.5F)
+            + 0.035F * Mth.cos(5.0F * angle + u * 14.0F - spin * 2.1F);
     }
 
-    private static double radialWave(double u, double angle, double spin) {
-        return 1.0
-            + 0.075 * Math.sin(3.0 * angle - u * 10.0 - spin * 1.5)
-            + 0.035 * Math.cos(5.0 * angle + u * 14.0 - spin * 2.1);
-    }
+    private void drawFunnelLayer(VertexConsumer v, PoseStack.Pose entry, int light, float age, float spin,
+                                 int bands, int sides, float scale, float uRepeat, float vRepeat,
+                                 float uScroll, float vScroll, int rgb, float opacity) {
+        float[] lx = ringAX, ly = ringAY, lz = ringAZ;
+        float[] ux = ringBX, uy = ringBY, uz = ringBZ;
 
-    private static void drawFunnelLayer(VertexConsumer v, PoseStack.Pose entry, int light, double age, double spin,
-                                        double scale, double uRepeat, double vRepeat, double uScroll, double vScroll,
-                                        int rgb, double opacity, boolean doubleSided) {
-        Vec3[] lower = new Vec3[SHELL_SIDES + 1];
-        Vec3[] upper = new Vec3[SHELL_SIDES + 1];
-        fillFunnelRing(lower, 0.0, scale, age, spin);
-        int lowerColor = packColor(rgb, 0.0);
-        float lowerV = (float) vScroll;
+        fillFunnelRing(lx, ly, lz, sides, 0.0F, scale, age, spin);
+        int lowerColor = packColor(rgb, 0.0F);
+        float lowerV = vScroll;
+        float invSides = 1.0F / sides;
 
-        for (int band = 1; band <= SHELL_BANDS; band++) {
-            double u = band / (double) SHELL_BANDS;
-            fillFunnelRing(upper, u, scale, age, spin);
-            // Soft bottom feather + fuller mid-body + graceful top dissolution
-            double env = Math.pow(endFade(u), 1.35) * (0.78 + 0.22 * Math.sin(u * Math.PI * 0.85));
-            int upperColor = packColor(rgb, opacity * env);
-            float upperV = (float) (vScroll - u * vRepeat);
+        for (int band = 1; band <= bands; band++) {
+            float u = band / (float) bands;
+            fillFunnelRing(ux, uy, uz, sides, u, scale, age, spin);
+            int upperColor = packColor(rgb, opacity * shellEnv(u));
+            float upperV = vScroll - u * vRepeat;
 
-            for (int seg = 0; seg < SHELL_SIDES; seg++) {
-                float u0 = (float) (uScroll + (seg / (double) SHELL_SIDES) * uRepeat);
-                float u1 = (float) (uScroll + ((seg + 1) / (double) SHELL_SIDES) * uRepeat);
+            for (int seg = 0; seg < sides; seg++) {
+                float u0 = uScroll + (seg * invSides) * uRepeat;
+                float u1 = uScroll + ((seg + 1) * invSides) * uRepeat;
                 emitQuad(v, entry, light,
-                    lower[seg], lower[seg + 1], upper[seg + 1], upper[seg],
+                    lx[seg], ly[seg], lz[seg],
+                    lx[seg + 1], ly[seg + 1], lz[seg + 1],
+                    ux[seg + 1], uy[seg + 1], uz[seg + 1],
+                    ux[seg], uy[seg], uz[seg],
                     u0, lowerV, u1, lowerV, u1, upperV, u0, upperV,
-                    lowerColor, lowerColor, upperColor, upperColor, doubleSided);
+                    lowerColor, lowerColor, upperColor, upperColor);
             }
-            Vec3[] tmp = lower;
-            lower = upper;
-            upper = tmp;
+            float[] tx = lx; lx = ux; ux = tx;
+            float[] ty = ly; ly = uy; uy = ty;
+            float[] tz = lz; lz = uz; uz = tz;
             lowerColor = upperColor;
             lowerV = upperV;
         }
     }
 
-    private static void fillFunnelRing(Vec3[] ring, double u, double scale, double age, double spin) {
-        Vec3 axis = axisOffset(u, age);
-        double baseR = funnelRadius(u) * scale;
-        double y = u * HEIGHT;
-        for (int seg = 0; seg <= SHELL_SIDES; seg++) {
-            double angle = (seg % SHELL_SIDES) * TAU / SHELL_SIDES;
-            double r = baseR * radialWave(u, angle, spin);
-            ring[seg] = polar(axis, angle, r, y);
+    private static void fillFunnelRing(float[] rx, float[] ry, float[] rz, int sides,
+                                       float u, float scale, float age, float spin) {
+        float amp = axisAmp(u);
+        float phase = age * 0.105F - u * 4.1F;
+        float ax = Mth.cos(phase) * amp;
+        float az = Mth.sin(phase) * amp;
+        float baseR = funnelRadius(u) * scale;
+        float y = u * HEIGHT;
+        float[] cosT = (sides == 24) ? COS_24 : COS_16;
+        float[] sinT = (sides == 24) ? SIN_24 : SIN_16;
+        float[] angT = (sides == 24) ? ANG_24 : ANG_16;
+        for (int seg = 0; seg <= sides; seg++) {
+            float r = baseR * radialWave(u, angT[seg], spin);
+            rx[seg] = ax + cosT[seg] * r;
+            ry[seg] = y;
+            rz[seg] = az + sinT[seg] * r;
         }
     }
 
     /** Sweeping 3D curved vortex dust/mist skirt curling off the floor from UPDRAFT_RADIUS into the waist. */
-    private static void drawGroundSkirt(VertexConsumer v, PoseStack.Pose entry, int light,
-                                        double age, double spin, double opacity) {
-        int rings = 10;
-        int sides = 36;
-        Vec3[] prev = new Vec3[sides + 1];
-        Vec3[] curr = new Vec3[sides + 1];
-        fillSkirtRing(prev, 0.0, age, spin);
-        int prevColor = packColor(RGB_SKIRT_MIST, 0.0);
-        float prevV = (float) (age * 0.05);
+    private void drawGroundSkirt(VertexConsumer v, PoseStack.Pose entry, int light,
+                                 float age, float spin, int rings, int sides, float opacity) {
+        float[] px = ringAX, py = ringAY, pz = ringAZ;
+        float[] cx = ringBX, cy = ringBY, cz = ringBZ;
+
+        fillSkirtRing(px, py, pz, sides, 0.0F, age, spin);
+        int prevColor = packColor(RGB_SKIRT_MIST, 0.0F);
+        float prevV = age * 0.05F;
+        float invSides = 1.0F / sides;
 
         for (int r = 1; r <= rings; r++) {
-            double t = r / (double) rings;
-            fillSkirtRing(curr, t, age, spin);
-            double env = Math.sin(Math.PI * t);
+            float t = r / (float) rings;
+            fillSkirtRing(cx, cy, cz, sides, t, age, spin);
+            float env = endFade(t);
             int currColor = packColor(RGB_SKIRT_MIST, opacity * env * env);
-            float currV = (float) (age * 0.05 - t * 1.1);
+            float currV = age * 0.05F - t * 1.1F;
 
             for (int seg = 0; seg < sides; seg++) {
-                float u0 = (float) (age * 0.042 + (seg / (double) sides) * 2.0);
-                float u1 = (float) (age * 0.042 + ((seg + 1) / (double) sides) * 2.0);
+                float u0 = age * 0.042F + (seg * invSides) * 2.0F;
+                float u1 = age * 0.042F + ((seg + 1) * invSides) * 2.0F;
                 emitQuad(v, entry, light,
-                    prev[seg], prev[seg + 1], curr[seg + 1], curr[seg],
+                    px[seg], py[seg], pz[seg],
+                    px[seg + 1], py[seg + 1], pz[seg + 1],
+                    cx[seg + 1], cy[seg + 1], cz[seg + 1],
+                    cx[seg], cy[seg], cz[seg],
                     u0, prevV, u1, prevV, u1, currV, u0, currV,
-                    prevColor, prevColor, currColor, currColor, false);
+                    prevColor, prevColor, currColor, currColor);
             }
-            Vec3[] tmp = prev;
-            prev = curr;
-            curr = tmp;
+            float[] tx = px; px = cx; cx = tx;
+            float[] ty = py; py = cy; cy = ty;
+            float[] tz = pz; pz = cz; cz = tz;
             prevColor = currColor;
             prevV = currV;
         }
     }
 
-    private static void fillSkirtRing(Vec3[] ring, double t, double age, double spin) {
-        double radius = Mth.lerp(Math.pow(t, 0.82), UPDRAFT_RADIUS + 1.2, CORE_RADIUS * 0.78);
-        double y = 0.08 + 5.6 * Math.pow(t, 2.15);
-        Vec3 axis = axisOffset(y / HEIGHT, age).scale(t);
-        for (int seg = 0; seg <= ring.length - 1; seg++) {
-            double angle = (seg % (ring.length - 1)) * TAU / (ring.length - 1);
-            double wave = 1.0 + 0.06 * Math.sin(4.0 * angle - spin * 1.8 - t * 4.0);
-            ring[seg] = polar(axis, angle, radius * wave, y);
+    private static void fillSkirtRing(float[] rx, float[] ry, float[] rz, int sides, float t, float age, float spin) {
+        float radius = Mth.lerp((float) Math.pow(t, 0.82), UPDRAFT_RADIUS + 1.2F, CORE_RADIUS * 0.78F);
+        float y = 0.08F + 5.6F * t * t * Mth.sqrt(Math.max(0.0F, t));
+        float u = y / HEIGHT;
+        float amp = axisAmp(u) * t;
+        float phase = age * 0.105F - u * 4.1F;
+        float ax = Mth.cos(phase) * amp;
+        float az = Mth.sin(phase) * amp;
+        float[] cosT = (sides == 24) ? COS_24 : COS_16;
+        float[] sinT = (sides == 24) ? SIN_24 : SIN_16;
+        float[] angT = (sides == 24) ? ANG_24 : ANG_16;
+        for (int seg = 0; seg <= sides; seg++) {
+            float wave = 1.0F + 0.06F * Mth.sin(4.0F * angT[seg] - spin * 1.8F - t * 4.0F);
+            float r = radius * wave;
+            rx[seg] = ax + cosT[seg] * r;
+            ry[seg] = y;
+            rz[seg] = az + sinT[seg] * r;
         }
     }
 
-    /** 12 dramatic tilted, rising 3D cyclone wind-slash collars wrapping around the swaying funnel. */
+    /** Dramatic tilted, rising 3D cyclone wind-slash collars wrapping around the swaying funnel. */
     private static void drawCycloneCollars(VertexConsumer v, PoseStack.Pose entry, int light,
-                                           double age, double spin, double opacity, boolean emissive) {
-        for (int i = 0; i < COLLAR_COUNT; i++) {
+                                           float age, float spin, int count, int steps, float opacity, boolean emissive) {
+        for (int i = 0; i < count; i++) {
             boolean sakura = i % 4 == 3;
             int rgb = sakura ? (emissive ? RGB_SAKURA_BRIGHT : RGB_SAKURA_WIND)
                 : (emissive ? RGB_WIND_BRIGHT : (i % 2 == 0 ? RGB_CORE_MIST : RGB_MAIN_WIND));
 
-            double speed = 0.0085 + (i % 3) * 0.0022;
-            double uBase = (i / (double) COLLAR_COUNT + age * speed) % 1.0;
-            double lifeEnv = Math.pow(endFade(uBase), 1.1);
-            if (lifeEnv <= 0.02) continue;
+            float speed = 0.0085F + (i % 3) * 0.0022F;
+            float uBase = (i / (float) count + age * speed) % 1.0F;
+            float lifeEnv = endFade(uBase);
+            if (lifeEnv <= 0.02F) continue;
 
-            double radiusScale = 0.94 + (i % 3) * 0.16;
-            double sweep = Math.toRadians(165.0 + (i % 4) * 22.0);
-            double direction = sakura ? -1.0 : 1.0;
-            double startAngle = i * 2.18 + direction * spin * (1.10 + (i % 3) * 0.14);
-            double riseSpan = 0.085 + (i % 3) * 0.018;
-            double bandHeight = (2.4 + (i % 4) * 0.55) * (0.75 + 0.45 * uBase);
-            double outwardFlare = 0.55 + (i % 3) * 0.25;
+            float radiusScale = 0.94F + (i % 3) * 0.16F;
+            float sweep = (165.0F + (i % 4) * 22.0F) * Mth.DEG_TO_RAD;
+            float direction = sakura ? -1.0F : 1.0F;
+            float startAngle = i * 2.18F + direction * spin * (1.10F + (i % 3) * 0.14F);
+            float riseSpan = 0.085F + (i % 3) * 0.018F;
+            float bandHeight = (2.4F + (i % 4) * 0.55F) * (0.75F + 0.45F * uBase);
+            float outwardFlare = 0.55F + (i % 3) * 0.25F;
 
-            Vec3 prevBot = null;
-            Vec3 prevTop = null;
+            float pbx = 0, pby = 0, pbz = 0;
+            float ptx = 0, pty = 0, ptz = 0;
             int prevCol = 0;
             float prevU = 0.0F;
 
-            for (int step = 0; step <= COLLAR_STEPS; step++) {
-                double t = step / (double) COLLAR_STEPS;
-                double u = Mth.clamp(uBase + (t - 0.5) * riseSpan, 0.01, 0.99);
-                double angle = startAngle + direction * sweep * t;
-                double r = funnelRadius(u) * radiusScale + outwardFlare * Math.sin(Math.PI * t);
-                double halfH = (bandHeight * 0.5) * (0.45 + 0.55 * Math.sin(Math.PI * t));
-                double radialTilt = halfH * 0.34;
+            for (int step = 0; step <= steps; step++) {
+                float t = step / (float) steps;
+                float u = Mth.clamp(uBase + (t - 0.5F) * riseSpan, 0.01F, 0.99F);
+                float angle = startAngle + direction * sweep * t;
+                float efT = endFade(t);
+                float r = funnelRadius(u) * radiusScale + outwardFlare * efT;
+                float halfH = (bandHeight * 0.5F) * (0.45F + 0.55F * efT);
+                float radialTilt = halfH * 0.34F;
 
-                Vec3 axis = axisOffset(u, age);
-                double y = u * HEIGHT;
-                Vec3 bot = polar(axis, angle - direction * 0.06, r - radialTilt, Math.max(0.10, y - halfH));
-                Vec3 top = polar(axis, angle + direction * 0.06, r + radialTilt, Math.min(HEIGHT, y + halfH));
+                float amp = axisAmp(u);
+                float phase = age * 0.105F - u * 4.1F;
+                float ax = Mth.cos(phase) * amp;
+                float az = Mth.sin(phase) * amp;
+                float y = u * HEIGHT;
 
-                double alpha = opacity * lifeEnv * Math.pow(endFade(t), 0.75) * (sakura ? 0.88 : 1.0);
+                float aBot = angle - direction * 0.06F;
+                float aTop = angle + direction * 0.06F;
+                float rBot = r - radialTilt;
+                float rTop = r + radialTilt;
+                float bx = ax + Mth.cos(aBot) * rBot;
+                float by = Math.max(0.10F, y - halfH);
+                float bz = az + Mth.sin(aBot) * rBot;
+                float tx = ax + Mth.cos(aTop) * rTop;
+                float ty = Math.min(HEIGHT, y + halfH);
+                float tz = az + Mth.sin(aTop) * rTop;
+
+                float alpha = opacity * lifeEnv * Mth.sqrt(efT) * (sakura ? 0.88F : 1.0F);
                 int col = packColor(rgb, alpha);
-                float texU = (float) t;
 
-                if (prevBot != null) {
+                if (step > 0) {
                     emitQuad(v, entry, light,
-                        prevBot, bot, top, prevTop,
-                        prevU, 1.0F, texU, 1.0F, texU, 0.0F, prevU, 0.0F,
-                        prevCol, col, col, prevCol, emissive);
+                        pbx, pby, pbz, bx, by, bz, tx, ty, tz, ptx, pty, ptz,
+                        prevU, 1.0F, t, 1.0F, t, 0.0F, prevU, 0.0F,
+                        prevCol, col, col, prevCol);
                 }
-                prevBot = bot;
-                prevTop = top;
+                pbx = bx; pby = by; pbz = bz;
+                ptx = tx; pty = ty; ptz = tz;
                 prevCol = col;
-                prevU = texU;
+                prevU = t;
             }
         }
     }
 
-    /** 6 fast soaring helical wind-filaments tracing the fastest streamlines up the funnel. */
+    /** Fast soaring helical wind-filaments tracing the fastest streamlines up the funnel. */
     private static void drawHelicalStreamlines(VertexConsumer v, PoseStack.Pose entry,
-                                               double age, double spin, double opacity) {
-        for (int s = 0; s < STREAMLINE_COUNT; s++) {
+                                               float age, float spin, int count, int steps, float opacity) {
+        for (int s = 0; s < count; s++) {
             boolean sakura = s % 3 == 2;
             int rgb = sakura ? RGB_SAKURA_BRIGHT : RGB_WIND_BRIGHT;
-            double dir = sakura ? -1.0 : 1.0;
-            double baseAngle = s * TAU / STREAMLINE_COUNT + dir * spin * (1.45 + (s % 2) * 0.25);
-            double twist = dir * TAU * (sakura ? 1.45 : 2.15);
-            double clearance = sakura ? 0.95 : 0.45 + (s % 2) * 0.35;
-            double halfW = sakura ? 0.72 : 0.88;
+            float dir = sakura ? -1.0F : 1.0F;
+            float baseAngle = s * TAU / count + dir * spin * (1.45F + (s % 2) * 0.25F);
+            float twist = dir * TAU * (sakura ? 1.45F : 2.15F);
+            float clearance = sakura ? 0.95F : 0.45F + (s % 2) * 0.35F;
+            float halfW = sakura ? 0.72F : 0.88F;
 
-            Vec3 prevBot = null;
-            Vec3 prevTop = null;
+            float pbx = 0, pby = 0, pbz = 0;
+            float ptx = 0, pty = 0, ptz = 0;
             int prevCol = 0;
             float prevU = 0.0F;
 
-            for (int step = 0; step <= STREAMLINE_STEPS; step++) {
-                double t = step / (double) STREAMLINE_STEPS;
-                double u = 0.02 + 0.95 * t;
-                double angle = baseAngle + twist * t + 0.18 * Math.sin(t * TAU + s);
-                double r = funnelRadius(u) * radialWave(u, angle, spin) + clearance;
-                Vec3 axis = axisOffset(u, age);
-                double y = u * HEIGHT;
-                double w = halfW * (0.4 + 0.6 * Math.sin(Math.PI * t));
-                Vec3 bot = polar(axis, angle, r - w * 0.22, Math.max(0.08, y - w));
-                Vec3 top = polar(axis, angle, r + w * 0.22, Math.min(HEIGHT, y + w));
+            for (int step = 0; step <= steps; step++) {
+                float t = step / (float) steps;
+                float u = 0.02F + 0.95F * t;
+                float angle = baseAngle + twist * t + 0.18F * Mth.sin(t * TAU + s);
+                float r = funnelRadius(u) * radialWave(u, angle, spin) + clearance;
+                float amp = axisAmp(u);
+                float phase = age * 0.105F - u * 4.1F;
+                float ax = Mth.cos(phase) * amp;
+                float az = Mth.sin(phase) * amp;
+                float y = u * HEIGHT;
+                float efT = endFade(t);
+                float w = halfW * (0.4F + 0.6F * efT);
+                float ca = Mth.cos(angle);
+                float sa = Mth.sin(angle);
+                float rBot = r - w * 0.22F;
+                float rTop = r + w * 0.22F;
+                float bx = ax + ca * rBot;
+                float by = Math.max(0.08F, y - w);
+                float bz = az + sa * rBot;
+                float tx = ax + ca * rTop;
+                float ty = Math.min(HEIGHT, y + w);
+                float tz = az + sa * rTop;
 
-                double pulse = 0.62 + 0.38 * Math.sin(t * TAU * 1.5 - age * 0.32 + s);
-                int col = packColor(rgb, opacity * endFade(t) * pulse * (sakura ? 0.85 : 1.0));
-                float texU = (float) t;
+                float pulse = 0.62F + 0.38F * Mth.sin(t * TAU * 1.5F - age * 0.32F + s);
+                int col = packColor(rgb, opacity * efT * pulse * (sakura ? 0.85F : 1.0F));
 
-                if (prevBot != null) {
+                if (step > 0) {
                     emitQuad(v, entry, LightCoordsUtil.FULL_BRIGHT,
-                        prevBot, bot, top, prevTop,
-                        prevU, 1.0F, texU, 1.0F, texU, 0.0F, prevU, 0.0F,
-                        prevCol, col, col, prevCol, true);
+                        pbx, pby, pbz, bx, by, bz, tx, ty, tz, ptx, pty, ptz,
+                        prevU, 1.0F, t, 1.0F, t, 0.0F, prevU, 0.0F,
+                        prevCol, col, col, prevCol);
                 }
-                prevBot = bot;
-                prevTop = top;
+                pbx = bx; pby = by; pbz = bz;
+                ptx = tx; pty = ty; ptz = tz;
                 prevCol = col;
-                prevU = texU;
+                prevU = t;
             }
         }
     }
 
-    /** 10 sweeping 3D ground-intake wind blades whipping off the cloud floor into the funnel base. */
+    /** Sweeping 3D ground-intake wind blades whipping off the cloud floor into the funnel base. */
     private static void drawGroundIntakeBlades(VertexConsumer v, PoseStack.Pose entry, int light,
-                                               double age, double spin, double opacity, boolean emissive) {
-        for (int i = 0; i < INTAKE_COUNT; i++) {
+                                               float age, float spin, int count, int steps, float opacity, boolean emissive) {
+        for (int i = 0; i < count; i++) {
             boolean sakura = i % 3 == 0;
             int rgb = sakura ? (emissive ? RGB_SAKURA_BRIGHT : RGB_SAKURA_WIND)
                 : (emissive ? RGB_WIND_BRIGHT : RGB_CORE_MIST);
-            double phase = i * TAU / INTAKE_COUNT + spin * 1.15;
+            float phaseStart = i * TAU / count + spin * 1.15F;
 
-            Vec3 prevIn = null;
-            Vec3 prevOut = null;
+            float pix = 0, piy = 0, piz = 0;
+            float pox = 0, poy = 0, poz = 0;
             int prevCol = 0;
             float prevU = 0.0F;
 
-            for (int step = 0; step <= INTAKE_STEPS; step++) {
-                double t = step / (double) INTAKE_STEPS;
-                double angle = phase + 2.35 * t * (0.65 + 0.35 * t);
-                double r = Mth.lerp(t, UPDRAFT_RADIUS + 0.8, CORE_RADIUS * 0.72);
-                double y = 0.14 + 4.8 * t * t * t;
-                double w = (1.15 - 0.35 * t) * (0.35 + 0.65 * Math.sin(Math.PI * t));
-                Vec3 axis = axisOffset(y / HEIGHT, age).scale(t);
+            for (int step = 0; step <= steps; step++) {
+                float t = step / (float) steps;
+                float angle = phaseStart + 2.35F * t * (0.65F + 0.35F * t);
+                float r = Mth.lerp(t, UPDRAFT_RADIUS + 0.8F, CORE_RADIUS * 0.72F);
+                float t2 = t * t;
+                float y = 0.14F + 4.8F * t2 * t;
+                float efT = endFade(t);
+                float w = (1.15F - 0.35F * t) * (0.35F + 0.65F * efT);
 
-                // Tilt gradually from flat horizontal on the floor to upright vertical as it joins the funnel!
-                double lift = t * t;
-                Vec3 inPt = polar(axis, angle, r - w * (1.0 - 0.65 * lift), y + w * 0.75 * lift);
-                Vec3 outPt = polar(axis, angle, r + w * (1.0 - 0.65 * lift), Math.max(0.06, y - w * 0.45 * lift));
+                float u = y / HEIGHT;
+                float amp = axisAmp(u) * t;
+                float aPhase = age * 0.105F - u * 4.1F;
+                float ax = Mth.cos(aPhase) * amp;
+                float az = Mth.sin(aPhase) * amp;
+                float ca = Mth.cos(angle);
+                float sa = Mth.sin(angle);
 
-                int col = packColor(rgb, opacity * endFade(t) * (sakura ? 0.85 : 1.0));
-                float texU = (float) t;
+                float radialW = w * (1.0F - 0.65F * t2);
+                float ix = ax + ca * (r - radialW);
+                float iy = y + w * 0.75F * t2;
+                float iz = az + sa * (r - radialW);
+                float ox = ax + ca * (r + radialW);
+                float oy = Math.max(0.06F, y - w * 0.45F * t2);
+                float oz = az + sa * (r + radialW);
 
-                if (prevIn != null) {
+                int col = packColor(rgb, opacity * efT * (sakura ? 0.85F : 1.0F));
+
+                if (step > 0) {
                     emitQuad(v, entry, light,
-                        prevIn, inPt, outPt, prevOut,
-                        prevU, 0.0F, texU, 0.0F, texU, 1.0F, prevU, 1.0F,
-                        prevCol, col, col, prevCol, emissive);
+                        pix, piy, piz, ix, iy, iz, ox, oy, oz, pox, poy, poz,
+                        prevU, 0.0F, t, 0.0F, t, 1.0F, prevU, 1.0F,
+                        prevCol, col, col, prevCol);
                 }
-                prevIn = inPt;
-                prevOut = outPt;
+                pix = ix; piy = iy; piz = iz;
+                pox = ox; poy = oy; poz = oz;
                 prevCol = col;
-                prevU = texU;
+                prevU = t;
             }
         }
     }
 
     /** Sleek glowing ground wind rings marking the benign outer updraft (10.2) and damaging inner core (5.0). */
-    private static void drawGroundRangeRings(VertexConsumer v, PoseStack.Pose entry, double spin, double opacity) {
-        drawWindRing(v, entry, UPDRAFT_RADIUS, 0.14, 0.85, spin * 0.45, RGB_JADE_RING, opacity * 0.62);
-        drawWindRing(v, entry, CORE_RADIUS, 0.24, 0.72, -spin * 0.95, RGB_CORE_RING, opacity * 0.95);
+    private static void drawGroundRangeRings(VertexConsumer v, PoseStack.Pose entry, float spin, int segs, float opacity) {
+        drawWindRing(v, entry, UPDRAFT_RADIUS, 0.14F, 0.85F, spin * 0.45F, segs, RGB_JADE_RING, opacity * 0.62F);
+        drawWindRing(v, entry, CORE_RADIUS, 0.24F, 0.72F, -spin * 0.95F, segs, RGB_CORE_RING, opacity * 0.95F);
     }
 
-    private static void drawWindRing(VertexConsumer v, PoseStack.Pose entry, double radius, double y,
-                                     double halfWidth, double phase, int rgb, double opacity) {
-        int segs = 48;
+    private static void drawWindRing(VertexConsumer v, PoseStack.Pose entry, float radius, float y,
+                                     float halfWidth, float phase, int segs, int rgb, float opacity) {
         int col = packColor(rgb, opacity);
+        float rIn = radius - halfWidth;
+        float rOut = radius + halfWidth;
+        int arcSegs = Math.max(1, segs / 4);
+        float invArc = 1.0F / arcSegs;
         for (int i = 0; i < segs; i++) {
-            double a0 = phase + i * TAU / segs;
-            double a1 = phase + (i + 1) * TAU / segs;
-            Vec3 in0 = polar(Vec3.ZERO, a0, radius - halfWidth, y);
-            Vec3 in1 = polar(Vec3.ZERO, a1, radius - halfWidth, y);
-            Vec3 out1 = polar(Vec3.ZERO, a1, radius + halfWidth, y);
-            Vec3 out0 = polar(Vec3.ZERO, a0, radius + halfWidth, y);
-            // Map 4 wind-slash arcs seamlessly around the circle
-            float u0 = (float) ((i % 12) / 12.0);
-            float u1 = (float) (((i % 12) + 1) / 12.0);
+            float a0 = phase + i * TAU / segs;
+            float a1 = phase + (i + 1) * TAU / segs;
+            float c0 = Mth.cos(a0), s0 = Mth.sin(a0);
+            float c1 = Mth.cos(a1), s1 = Mth.sin(a1);
+            float u0 = (i % arcSegs) * invArc;
+            float u1 = ((i % arcSegs) + 1) * invArc;
             emitQuad(v, entry, LightCoordsUtil.FULL_BRIGHT,
-                in0, in1, out1, out0,
+                c0 * rIn, y, s0 * rIn,
+                c1 * rIn, y, s1 * rIn,
+                c1 * rOut, y, s1 * rOut,
+                c0 * rOut, y, s0 * rOut,
                 u0, 0.0F, u1, 0.0F, u1, 1.0F, u0, 1.0F,
-                col, col, col, col, true);
+                col, col, col, col);
         }
     }
 
-    /** 64 tumbling 3D notched sakura petals carried violently up and around the swaying 42-block cyclone. */
+    /** Tumbling 3D notched sakura petals carried violently up and around the swaying 42-block cyclone. */
     private static void drawOrbitingPetals(VertexConsumer v, PoseStack.Pose entry, int light,
-                                           double age, double spin, double opacity) {
-        for (int i = 0; i < PETAL_COUNT; i++) {
-            double speed = 0.011 + (i % 4) * 0.0022;
-            double u = (i / (double) PETAL_COUNT + age * speed) % 1.0;
-            double env = endFade(u);
-            if (env <= 0.02) continue;
+                                           float age, float spin, int count, float opacity) {
+        for (int i = 0; i < count; i++) {
+            float speed = 0.011F + (i % 4) * 0.0022F;
+            float u = (i / (float) count + age * speed) % 1.0F;
+            float env = endFade(u);
+            if (env <= 0.02F) continue;
 
-            double angle = i * 2.39996 + spin * (1.08 + (i % 5) * 0.14) + u * 8.5;
-            double r = funnelRadius(u) * radialWave(u, angle, spin) + 0.55 + (i % 6) * 0.42;
-            Vec3 center = polar(axisOffset(u, age), angle, r, u * HEIGHT);
+            float angle = i * 2.39996F + spin * (1.08F + (i % 5) * 0.14F) + u * 8.5F;
+            float r = funnelRadius(u) * radialWave(u, angle, spin) + 0.55F + (i % 6) * 0.42F;
+            float amp = axisAmp(u);
+            float phase = age * 0.105F - u * 4.1F;
+            float ca = Mth.cos(angle), sa = Mth.sin(angle);
+            float cx = Mth.cos(phase) * amp + ca * r;
+            float cy = u * HEIGHT;
+            float cz = Mth.sin(phase) * amp + sa * r;
 
-            double size = (0.34 + (i % 5) * 0.085) * (0.55 + 0.45 * env);
-            double tumble = i * 1.9 + age * (0.28 + (i % 3) * 0.07);
-            double pitch = 0.75 * Math.sin(tumble * 0.63 + i);
+            float size = (0.34F + (i % 5) * 0.085F) * (0.55F + 0.45F * env);
+            float tumble = i * 1.9F + age * (0.28F + (i % 3) * 0.07F);
+            float pitch = 0.75F * Mth.sin(tumble * 0.63F + i);
+            float ct = Mth.cos(tumble), st = Mth.sin(tumble);
+            float cp = Mth.cos(pitch), sp = Mth.sin(pitch);
 
-            Vec3 tangent = new Vec3(-Math.sin(angle), 0.0, Math.cos(angle));
-            Vec3 radial = new Vec3(Math.cos(angle), 0.0, Math.sin(angle));
-            Vec3 up = radial.scale(Math.sin(pitch)).add(0.0, Math.cos(pitch), 0.0);
+            float upX = ca * sp, upY = cp, upZ = sa * sp;
+            float aX = (-sa * ct + upX * st) * size;
+            float aY = (upY * st) * size;
+            float aZ = (ca * ct + upZ * st) * size;
 
-            Vec3 axisA = tangent.scale(Math.cos(tumble)).add(up.scale(Math.sin(tumble))).scale(size);
-            Vec3 axisB = tangent.scale(-Math.sin(tumble)).add(up.scale(Math.cos(tumble))).scale(size * 0.82);
+            float sizeB = size * 0.82F;
+            float bX = (sa * st + upX * ct) * sizeB;
+            float bY = (upY * ct) * sizeB;
+            float bZ = (-ca * st + upZ * ct) * sizeB;
 
             int rgb = i % 5 == 0 ? RGB_SAKURA_BRIGHT : RGB_SAKURA_WIND;
             int col = packColor(rgb, opacity * env);
 
-            Vec3 p0 = center.subtract(axisA).subtract(axisB);
-            Vec3 p1 = center.add(axisA).subtract(axisB);
-            Vec3 p2 = center.add(axisA).add(axisB);
-            Vec3 p3 = center.subtract(axisA).add(axisB);
-            emitQuad(v, entry, light, p0, p1, p2, p3,
+            emitQuad(v, entry, light,
+                cx - aX - bX, cy - aY - bY, cz - aZ - bZ,
+                cx + aX - bX, cy + aY - bY, cz + aZ - bZ,
+                cx + aX + bX, cy + aY + bY, cz + aZ + bZ,
+                cx - aX + bX, cy - aY + bY, cz - aZ + bZ,
                 0.0F, 1.0F, 1.0F, 1.0F, 1.0F, 0.0F, 0.0F, 0.0F,
-                col, col, col, col, false);
+                col, col, col, col);
         }
     }
 
     private static void emitQuad(VertexConsumer v, PoseStack.Pose entry, int light,
-                                 Vec3 a, Vec3 b, Vec3 c, Vec3 d,
+                                 float ax, float ay, float az,
+                                 float bx, float by, float bz,
+                                 float cx, float cy, float cz,
+                                 float dx, float dy, float dz,
                                  float ua, float va, float ub, float vb, float uc, float vc, float ud, float vd,
-                                 int ca, int cb, int cc, int cd, boolean doubleSided) {
-        Vec3 ab = b.subtract(a);
-        Vec3 ac = c.subtract(a);
-        Vec3 n = ab.cross(ac);
-        double len = n.length();
-        float nx = len > 1.0E-6 ? (float) (n.x / len) : 0.0F;
-        float ny = len > 1.0E-6 ? (float) (n.y / len) : 1.0F;
-        float nz = len > 1.0E-6 ? (float) (n.z / len) : 0.0F;
-
-        vertex(v, entry, a, ua, va, ca, light, nx, ny, nz);
-        vertex(v, entry, b, ub, vb, cb, light, nx, ny, nz);
-        vertex(v, entry, c, uc, vc, cc, light, nx, ny, nz);
-        vertex(v, entry, d, ud, vd, cd, light, nx, ny, nz);
-        if (doubleSided) {
-            vertex(v, entry, d, ud, vd, cd, light, -nx, -ny, -nz);
-            vertex(v, entry, c, uc, vc, cc, light, -nx, -ny, -nz);
-            vertex(v, entry, b, ub, vb, cb, light, -nx, -ny, -nz);
-            vertex(v, entry, a, ua, va, ca, light, -nx, -ny, -nz);
+                                 int ca, int cb, int cc, int cd) {
+        float abx = bx - ax, aby = by - ay, abz = bz - az;
+        float acx = cx - ax, acy = cy - ay, acz = cz - az;
+        float nx = aby * acz - abz * acy;
+        float ny = abz * acx - abx * acz;
+        float nz = abx * acy - aby * acx;
+        float lenSq = nx * nx + ny * ny + nz * nz;
+        if (lenSq > 1.0E-8F) {
+            float inv = 1.0F / Mth.sqrt(lenSq);
+            nx *= inv;
+            ny *= inv;
+            nz *= inv;
+        } else {
+            nx = 0.0F;
+            ny = 1.0F;
+            nz = 0.0F;
         }
+
+        v.addVertex(entry, ax, ay, az).setColor(ca).setUv(ua, va).setOverlay(OverlayTexture.NO_OVERLAY).setLight(light).setNormal(entry, nx, ny, nz);
+        v.addVertex(entry, bx, by, bz).setColor(cb).setUv(ub, vb).setOverlay(OverlayTexture.NO_OVERLAY).setLight(light).setNormal(entry, nx, ny, nz);
+        v.addVertex(entry, cx, cy, cz).setColor(cc).setUv(uc, vc).setOverlay(OverlayTexture.NO_OVERLAY).setLight(light).setNormal(entry, nx, ny, nz);
+        v.addVertex(entry, dx, dy, dz).setColor(cd).setUv(ud, vd).setOverlay(OverlayTexture.NO_OVERLAY).setLight(light).setNormal(entry, nx, ny, nz);
     }
 
-    private static void vertex(VertexConsumer v, PoseStack.Pose entry, Vec3 p, float u, float tv,
-                               int argb, int light, float nx, float ny, float nz) {
-        v.addVertex(entry, (float) p.x, (float) p.y, (float) p.z)
-            .setColor(argb)
-            .setUv(u, tv)
-            .setOverlay(OverlayTexture.NO_OVERLAY)
-            .setLight(light)
-            .setNormal(entry, nx, ny, nz);
-    }
-
-    private static int packColor(int rgb, double alpha) {
-        int a = Mth.clamp((int) Math.round(alpha * 255.0), 0, 255);
+    private static int packColor(int rgb, float alpha) {
+        int a = Mth.clamp(Math.round(alpha * 255.0F), 0, 255);
         return (a << 24) | (rgb & 0xFFFFFF);
-    }
-
-    private static double endFade(double t) {
-        return t > 0.0 && t < 1.0 ? Math.sin(Math.PI * t) : 0.0;
-    }
-
-    private static Vec3 polar(Vec3 axis, double angle, double radius, double y) {
-        return axis.add(Math.cos(angle) * radius, y, Math.sin(angle) * radius);
     }
 
     @Override

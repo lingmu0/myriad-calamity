@@ -5,6 +5,7 @@ import com.mojang.blaze3d.vertex.VertexConsumer;
 import com.mojang.math.Axis;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.UUID;
 import net.minecraft.util.LightCoordsUtil;
 import net.minecraft.client.renderer.SubmitNodeCollector;
 import net.minecraft.client.renderer.entity.EntityRenderer;
@@ -52,12 +53,15 @@ public final class ZombossRenderer {
 
     public static final class PartRenderer extends EntityRenderer<Zomboss.Part, PartRenderer.State> {
         public static final class State extends EntityRenderState {
+            UUID ownerKey;
             boolean head;
             AABB localRoom;
             float headYaw;
             float headPitch;
             String clip;
             float seconds;
+            float clockTicks;
+            float blendTicks;
             int overlay;
         }
 
@@ -70,17 +74,19 @@ public final class ZombossRenderer {
         public void extractRenderState(Zomboss.Part part, State state, float partial) {
             super.extractRenderState(part, state, partial);
             Vec3 position = part.getPosition(partial);
+            state.ownerKey = part.getUUID();
             state.head = part.isHead();
             state.localRoom = ZombossArena.ROOM.move(position.scale(-1));
             state.overlay = OverlayTexture.pack(0, part.hurtTime > 0);
+            float ageTicks = part.tickCount + partial;
+            state.clockTicks = ageTicks;
 
             if (state.head) {
-                state.headYaw = Mth.rotLerp(partial, part.yRotO, part.getYRot());
-                state.headPitch = part.getViewXRot(partial);
+                state.headYaw = part.renderHeadYaw(partial);
+                state.headPitch = part.renderHeadPitch(partial);
 
                 double deathAge = part.deathAge(partial);
                 double retractAge = part.retractAge(partial);
-                float ageTicks = part.tickCount + partial;
                 if (deathAge >= 0) {
                     state.clip = "death";
                     state.seconds = (float) (deathAge / 20.0);
@@ -97,6 +103,7 @@ public final class ZombossRenderer {
                     state.clip = "idle";
                     state.seconds = (ageTicks - (Zomboss.HEAD_ENTER + 24)) / 20F;
                 }
+                state.blendTicks = state.clip.equals("emerge") ? 0.0F : (state.clip.equals("death") ? 3.5F : 4.5F);
             } else {
                 double stompAge = part.stompAge(partial);
                 double stepAge = part.stepAge(partial);
@@ -108,21 +115,33 @@ public final class ZombossRenderer {
                     state.seconds = (float) (stepAge / 20.0);
                 } else {
                     state.clip = "idle";
-                    state.seconds = (part.tickCount + partial) / 20F;
+                    state.seconds = ageTicks / 20F;
                 }
+                state.blendTicks = state.clip.equals("idle") ? 5.0F : 3.5F;
             }
         }
 
         @Override
         public void submit(State state, PoseStack pose, SubmitNodeCollector collector, CameraRenderState camera) {
+            UUID ownerKey = state.ownerKey;
+            AABB localRoom = state.localRoom;
+            String clip = state.clip;
+            float seconds = state.seconds;
+            float clockTicks = state.clockTicks;
+            float blendTicks = state.blendTicks;
+            int overlay = state.overlay;
             if (state.head) {
+                float headYaw = state.headYaw;
+                float headPitch = state.headPitch;
                 collector.submitCustomGeometry(pose, RenderTypes.entityCutout(HEAD_TEX), (entry, vertices) -> {
                     PoseStack worldPose = new PoseStack();
                     worldPose.last().set(entry);
                     PoseStack localSpace = new PoseStack();
-                    ZombossRoomClip.orientHead(localSpace, state.headYaw, state.headPitch);
-                    ZombossGeoRenderer.render("zomboss_head", "zomboss_head", state.clip, state.seconds,
-                        worldPose, localSpace, vertices, state.localRoom, state.overlay, 0xFFFFFFFF);
+                    ZombossRoomClip.orientHead(localSpace, headYaw, headPitch);
+                    ZombossGeoRenderer.render(ownerKey, "head:" + clip, clockTicks, blendTicks,
+                        "zomboss_head", "zomboss_head", clip, seconds,
+                        worldPose, localSpace, vertices, localRoom, LightCoordsUtil.FULL_BRIGHT, overlay, 0xFFFFFFFF,
+                        null, 0.0F, 0.0F);
                 });
             } else {
                 collector.submitCustomGeometry(pose, RenderTypes.entityCutout(LEG_TEX), (entry, vertices) -> {
@@ -130,8 +149,10 @@ public final class ZombossRenderer {
                     worldPose.last().set(entry);
                     PoseStack localSpace = new PoseStack();
                     localSpace.mulPose(Axis.YP.rotationDegrees(180F));
-                    ZombossGeoRenderer.render("zomboss_leg", "zomboss_leg", state.clip, state.seconds,
-                        worldPose, localSpace, vertices, state.localRoom, OverlayTexture.NO_OVERLAY, 0xFFFFFFFF);
+                    ZombossGeoRenderer.render(ownerKey, "leg:" + clip, clockTicks, blendTicks,
+                        "zomboss_leg", "zomboss_leg", clip, seconds,
+                        worldPose, localSpace, vertices, localRoom, LightCoordsUtil.FULL_BRIGHT, OverlayTexture.NO_OVERLAY, 0xFFFFFFFF,
+                        null, 0.0F, 0.0F);
                 });
             }
             super.submit(state, pose, collector, camera);
@@ -140,10 +161,13 @@ public final class ZombossRenderer {
 
     public static final class TombstoneRenderer extends EntityRenderer<ZombossTombstone, TombstoneRenderer.State> {
         public static final class State extends EntityRenderState {
+            UUID ownerKey;
             String geo;
             Identifier texture;
             String clip;
             float seconds;
+            float clockTicks;
+            float blendTicks;
             int overlay;
         }
 
@@ -164,30 +188,43 @@ public final class ZombossRenderer {
         public void extractRenderState(ZombossTombstone tombstone, State state, float partial) {
             super.extractRenderState(tombstone, state, partial);
             ZombossTombstoneRules.Kind kind = tombstone.kind();
+            state.ownerKey = tombstone.getUUID();
             state.geo = "zomboss_tombstone_" + kind.key;
             state.texture = textureFor(kind);
+            float clockTicks = tombstone.tickCount + partial;
             if (tombstone.tickCount < 15) {
                 state.clip = "emerge";
-                state.seconds = (tombstone.tickCount + partial) / 20F;
+                state.seconds = clockTicks / 20F;
             } else if (tombstone.hurtTime > 0) {
                 state.clip = "hurt";
                 state.seconds = Math.max(0, (10 - tombstone.hurtTime + partial) / 20F);
             } else {
                 state.clip = "idle";
-                state.seconds = (tombstone.tickCount + partial) / 20F;
+                state.seconds = clockTicks / 20F;
             }
+            state.clockTicks = clockTicks;
+            state.blendTicks = state.clip.equals("emerge") ? 0.0F : 3.0F;
             state.overlay = OverlayTexture.pack(0, tombstone.hurtTime > 0);
         }
 
         @Override
         public void submit(State state, PoseStack pose, SubmitNodeCollector collector, CameraRenderState camera) {
+            UUID ownerKey = state.ownerKey;
+            String geo = state.geo;
+            String clip = state.clip;
+            float seconds = state.seconds;
+            float clockTicks = state.clockTicks;
+            float blendTicks = state.blendTicks;
+            int overlay = state.overlay;
             collector.submitCustomGeometry(pose, RenderTypes.entityCutout(state.texture), (entry, vertices) -> {
                 PoseStack worldPose = new PoseStack();
                 worldPose.last().set(entry);
                 PoseStack localSpace = new PoseStack();
                 localSpace.mulPose(Axis.YP.rotationDegrees(180F));
-                ZombossGeoRenderer.render(state.geo, "zomboss_tombstone", state.clip, state.seconds,
-                    worldPose, localSpace, vertices, null, state.overlay, 0xFFFFFFFF);
+                ZombossGeoRenderer.render(ownerKey, "tomb:" + clip, clockTicks, blendTicks,
+                    geo, "zomboss_tombstone", clip, seconds,
+                    worldPose, localSpace, vertices, null, LightCoordsUtil.FULL_BRIGHT, overlay, 0xFFFFFFFF,
+                    null, 0.0F, 0.0F);
             });
             super.submit(state, pose, collector, camera);
         }

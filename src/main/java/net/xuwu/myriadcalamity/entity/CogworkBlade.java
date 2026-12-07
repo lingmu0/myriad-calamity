@@ -11,6 +11,7 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.entity.EntitySpawnReason;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
+import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.entity.projectile.Projectile;
 import net.minecraft.world.entity.projectile.ProjectileUtil;
@@ -81,7 +82,9 @@ public final class CogworkBlade extends Projectile {
         setPos(position().add(getDeltaMovement()));updateRotation();
     }
     @Override protected boolean canHitEntity(Entity entity) {
-        return entity instanceof Player player && player.isAlive() && !player.isCreative() && !player.isSpectator() && super.canHitEntity(entity);
+        if(!(entity instanceof LivingEntity living) || !living.isAlive() || living instanceof CogworkDancer) return false;
+        if(living instanceof Player player && (player.isCreative() || player.isSpectator())) return false;
+        return super.canHitEntity(entity);
     }
     @Override protected void addAdditionalSaveData(ValueOutput tag) {
         super.addAdditionalSaveData(tag);tag.putInt("BladeLife",life);tag.putFloat("BladeDamage",damage);
