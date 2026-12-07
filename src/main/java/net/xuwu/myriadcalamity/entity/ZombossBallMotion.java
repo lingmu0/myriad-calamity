@@ -8,11 +8,27 @@ import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 import net.xuwu.myriadcalamity.world.ZombossArena;
 
-/** A sphere's path through one tick, including any reflections before the tick ends. */
+/** A sphere's floor-grounded rolling path through one tick, including gravity fallback and wall reflections. */
 record ZombossBallMotion(List<Vec3> path, Vec3 velocity, boolean bounced) {
     static final double SPEED = .78;
+    static final double GRAVITY = .085;
 
-    static Vec3 launchVelocity(Vec3 forward) { return forward.scale(SPEED); }
+    static double floorCenterY(double radius) {
+        return ZombossArena.FLOOR + radius;
+    }
+
+    /** Places the sphere directly on the arena floor beneath the muzzle so it never spawns floating in mid-air. */
+    static Vec3 groundedCenter(Vec3 muzzle, double radius) {
+        Vec3 clamped = ZombossArena.clamp(muzzle, radius, radius, radius);
+        return new Vec3(clamped.x, floorCenterY(radius), clamped.z);
+    }
+
+    /** Launches strictly horizontally along the arena floor even if the target is jumping or airborne. */
+    static Vec3 launchVelocity(Vec3 forward) {
+        double horizontal = Math.hypot(forward.x, forward.z);
+        if (horizontal < 1.0E-5) return new Vec3(0, 0, SPEED);
+        return new Vec3(forward.x / horizontal * SPEED, 0, forward.z / horizontal * SPEED);
+    }
 
     Vec3 center() { return path.get(path.size() - 1); }
 
@@ -40,26 +56,39 @@ record ZombossBallMotion(List<Vec3> path, Vec3 velocity, boolean bounced) {
     }
 
     static ZombossBallMotion advance(Vec3 from, Vec3 velocity, double radius) {
-        Vec3 intended = from.add(velocity);
+        double floorY = floorCenterY(radius);
+        boolean airborne = from.y > floorY + 1.0E-5;
+        Vec3 start = airborne ? from : new Vec3(from.x, floorY, from.z);
+        double stepVy = airborne ? (velocity.y - GRAVITY) : 0.0;
+        Vec3 stepVel = new Vec3(velocity.x, stepVy, velocity.z);
+
+        Vec3 intended = start.add(stepVel);
         Vec3 wall = ZombossArena.clamp(intended, radius, radius, radius);
-        boolean bounceX = wall.x != intended.x, stopY = wall.y != intended.y, bounceZ = wall.z != intended.z;
-        if (!bounceX && !stopY && !bounceZ) return new ZombossBallMotion(List.of(from, intended), velocity, false);
+        boolean bounceX = wall.x != intended.x;
+        boolean hitFloor = intended.y <= floorY;
+        boolean hitCeiling = !hitFloor && wall.y != intended.y;
+        boolean stopY = wall.y != intended.y;
+        boolean bounceZ = wall.z != intended.z;
+
+        double nextVy = hitFloor ? 0.0 : (hitCeiling ? -GRAVITY : stepVy);
+        Vec3 nextVelocity = new Vec3(bounceX ? -stepVel.x : stepVel.x, nextVy, bounceZ ? -stepVel.z : stepVel.z);
+
+        if (!bounceX && !stopY && !bounceZ) {
+            Vec3 end = hitFloor ? new Vec3(intended.x, floorY, intended.z) : intended;
+            return new ZombossBallMotion(List.of(start, end), nextVelocity, false);
+        }
         double[] crossings = {
-            bounceX ? (wall.x - from.x) / velocity.x : 1,
-            stopY ? (wall.y - from.y) / velocity.y : 1,
-            bounceZ ? (wall.z - from.z) / velocity.z : 1
+            bounceX && stepVel.x != 0 ? (wall.x - start.x) / stepVel.x : 1,
+            stopY && stepVel.y != 0 ? (wall.y - start.y) / stepVel.y : 1,
+            bounceZ && stepVel.z != 0 ? (wall.z - start.z) / stepVel.z : 1
         };
         Arrays.sort(crossings);
-        // Sweep out to each contact before reflecting. A chord from the start to the final position
-        // alone would miss anything touched at the turning point.
         var path = new ArrayList<Vec3>(5);
-        path.add(from);
+        path.add(start);
         for (double time : crossings) {
-            if (time > 0 && time < 1) path.add(ballPosition(from.add(velocity.scale(time)), radius));
+            if (time > 0 && time < 1) path.add(ballPosition(start.add(stepVel.scale(time)), radius));
         }
         path.add(ballPosition(intended, radius));
-        Vec3 nextVelocity = new Vec3(bounceX ? -velocity.x : velocity.x, stopY ? 0 : velocity.y,
-            bounceZ ? -velocity.z : velocity.z);
         return new ZombossBallMotion(path, nextVelocity, bounceX || bounceZ);
     }
 

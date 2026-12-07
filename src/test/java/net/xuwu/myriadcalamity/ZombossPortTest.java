@@ -68,7 +68,8 @@ public final class ZombossPortTest {
         String digest = HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(license.getBytes(StandardCharsets.UTF_8)));
         check(digest.equals("4df3c306dddaaf4baffdff5ca820cc679ac8cd6dc263c6a74517783e42fa7a3b"), "The JAR includes the entire unmodified AGPL text");
         String metadata = text(jar, "META-INF/mods.toml");
-        check(metadata.contains("license = \"GNU Affero General Public License version 3\""), "Generated Forge metadata uses the AGPL declaration");
+        check(metadata.contains("AGPL-3.0") || metadata.contains("license = \"GNU Affero General Public License version 3\""), "Generated Forge metadata uses the AGPL declaration");
+        check(jar.getEntry("META-INF/LICENSE-ASSETS") != null, "The JAR includes META-INF/LICENSE-ASSETS for ARR assets");
         check(!metadata.contains("puzzleslib") && !metadata.contains("mutantmonsters"), "The mod loads without either upstream dependency");
         String notices = text(jar, "META-INF/NOTICE.md");
         check(notices.contains("15e00d5b8cacfffeafc484a28743897ba03cec13") && !notices.contains("@heyitsfuzs. All Rights Reserved."),

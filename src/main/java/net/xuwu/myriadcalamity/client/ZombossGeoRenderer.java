@@ -7,6 +7,8 @@ import java.util.Arrays;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.WeakHashMap;
+import javax.annotation.Nullable;
 import net.minecraft.client.renderer.LightTexture;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.phys.AABB;
@@ -38,13 +40,14 @@ import software.bernie.geckolib.util.RenderUtils;
 public final class ZombossGeoRenderer {
     private static final Map<ResourceLocation, BakedAnimations> LAST_BAKED = new HashMap<>();
     private static final Map<ResourceLocation, Map<String, TrackClip>> CLIP_CACHE = new HashMap<>();
+    private static final Map<Object, AnimationPlayback> PLAYBACKS = new WeakHashMap<>();
 
     private ZombossGeoRenderer() {}
 
     public static boolean render(String geoPath, String animPath, String clipName, float seconds,
                                  PoseStack worldPose, PoseStack modelSpace, VertexConsumer buffer,
                                  AABB localRoomClip, int overlay, int color) {
-        return render(geoPath, animPath, clipName, seconds, worldPose, modelSpace, buffer,
+        return render(null, null, 0.0F, 0.0F, geoPath, animPath, clipName, seconds, worldPose, modelSpace, buffer,
             localRoomClip, LightTexture.FULL_BRIGHT, overlay, color, null, 0.0F, 0.0F);
     }
 
@@ -52,6 +55,16 @@ public final class ZombossGeoRenderer {
                                  PoseStack worldPose, PoseStack modelSpace, VertexConsumer buffer,
                                  AABB localRoomClip, int packedLight, int overlay, int color,
                                  String onlyBone, float extraHeadYawRad, float extraHeadPitchRad) {
+        return render(null, null, 0.0F, 0.0F, geoPath, animPath, clipName, seconds, worldPose, modelSpace, buffer,
+            localRoomClip, packedLight, overlay, color, onlyBone, extraHeadYawRad, extraHeadPitchRad);
+    }
+
+    public static boolean render(@Nullable Object ownerKey, @Nullable String clipKey,
+                                 float clockTicks, float blendTicks,
+                                 String geoPath, String animPath, String clipName, float seconds,
+                                 PoseStack worldPose, PoseStack modelSpace, VertexConsumer buffer,
+                                 AABB localRoomClip, int packedLight, int overlay, int color,
+                                 @Nullable String onlyBone, float extraHeadYawRad, float extraHeadPitchRad) {
         BakedGeoModel model = GeckoLibCache.getBakedModels().get(MyriadCalamity.id("geo/entity/" + geoPath + ".geo.json"));
         if (model == null) return false;
 
@@ -61,13 +74,94 @@ public final class ZombossGeoRenderer {
             sampleTime = clip.loop ? (seconds % clip.length + clip.length) % clip.length : Math.min(Math.max(0, seconds), clip.length);
         }
 
+        Map<String, AnimationPlayback.Pose> blended = null;
+        if (ownerKey != null && clipKey != null) {
+            Map<String, AnimationPlayback.Pose> sampled = new HashMap<>();
+            for (GeoBone root : model.topLevelBones()) {
+                if (onlyBone != null && !onlyBone.equals(root.getName())) continue;
+                collectSampledPoses(root, clip, sampleTime, sampled);
+            }
+            blended = PLAYBACKS.computeIfAbsent(ownerKey, ignored -> new AnimationPlayback())
+                .apply(clipKey, clockTicks, Math.max(0.0F, blendTicks), sampled);
+        }
+
         for (GeoBone root : model.topLevelBones()) {
             if (onlyBone != null && !onlyBone.equals(root.getName())) continue;
-            applyTrack(root, clip, sampleTime, extraHeadYawRad, extraHeadPitchRad);
+            if (blended != null) {
+                applyBlendedPose(root, blended, extraHeadYawRad, extraHeadPitchRad);
+            } else {
+                applyTrack(root, clip, sampleTime, extraHeadYawRad, extraHeadPitchRad);
+            }
             renderBone(root, worldPose, modelSpace, buffer, localRoomClip, packedLight, overlay, color);
             resetBone(root);
         }
         return true;
+    }
+
+    private static void collectSampledPoses(GeoBone bone, @Nullable TrackClip clip, float seconds,
+                                            Map<String, AnimationPlayback.Pose> out) {
+        float[] pos = {0.0F, 0.0F, 0.0F};
+        float[] rotDeg = {0.0F, 0.0F, 0.0F};
+        float[] scl = {1.0F, 1.0F, 1.0F};
+        if (clip != null) {
+            BoneTracks tracks = clip.bones.get(bone.getName());
+            if (tracks != null) {
+                double ticks = seconds * 20.0;
+                if (tracks.position.hasFrames()) {
+                    pos[0] = tracks.position.x.sample(ticks, 0);
+                    pos[1] = tracks.position.y.sample(ticks, 0);
+                    pos[2] = tracks.position.z.sample(ticks, 0);
+                }
+                if (tracks.rotation.hasFrames()) {
+                    rotDeg[0] = (float) Math.toDegrees(tracks.rotation.x.sample(ticks, 0));
+                    rotDeg[1] = (float) Math.toDegrees(tracks.rotation.y.sample(ticks, 0));
+                    rotDeg[2] = (float) Math.toDegrees(tracks.rotation.z.sample(ticks, 0));
+                }
+                if (tracks.scale.hasFrames()) {
+                    scl[0] = tracks.scale.x.sample(ticks, 1);
+                    scl[1] = tracks.scale.y.sample(ticks, 1);
+                    scl[2] = tracks.scale.z.sample(ticks, 1);
+                }
+            }
+        }
+        out.put(bone.getName(), new AnimationPlayback.Pose(pos, rotDeg, scl));
+        for (GeoBone child : bone.getChildBones()) {
+            collectSampledPoses(child, clip, seconds, out);
+        }
+    }
+
+    private static void applyBlendedPose(GeoBone bone, Map<String, AnimationPlayback.Pose> blended,
+                                         float extraHeadYawRad, float extraHeadPitchRad) {
+        BoneSnapshot init = initialSnapshot(bone);
+        AnimationPlayback.Pose pose = blended.get(bone.getName());
+        if (pose != null) {
+            bone.setPosX(init.getOffsetX() + pose.position()[0]);
+            bone.setPosY(init.getOffsetY() + pose.position()[1]);
+            bone.setPosZ(init.getOffsetZ() + pose.position()[2]);
+            bone.setRotX(init.getRotX() + (float) Math.toRadians(pose.rotation()[0]));
+            bone.setRotY(init.getRotY() + (float) Math.toRadians(pose.rotation()[1]));
+            bone.setRotZ(init.getRotZ() + (float) Math.toRadians(pose.rotation()[2]));
+            bone.setScaleX(init.getScaleX() * pose.scale()[0]);
+            bone.setScaleY(init.getScaleY() * pose.scale()[1]);
+            bone.setScaleZ(init.getScaleZ() * pose.scale()[2]);
+        } else {
+            bone.setPosX(init.getOffsetX());
+            bone.setPosY(init.getOffsetY());
+            bone.setPosZ(init.getOffsetZ());
+            bone.setRotX(init.getRotX());
+            bone.setRotY(init.getRotY());
+            bone.setRotZ(init.getRotZ());
+            bone.setScaleX(init.getScaleX());
+            bone.setScaleY(init.getScaleY());
+            bone.setScaleZ(init.getScaleZ());
+        }
+        if ((extraHeadYawRad != 0.0F || extraHeadPitchRad != 0.0F) && "head".equals(bone.getName())) {
+            bone.setRotY(bone.getRotY() + extraHeadYawRad);
+            bone.setRotX(bone.getRotX() + extraHeadPitchRad);
+        }
+        for (GeoBone child : bone.getChildBones()) {
+            applyBlendedPose(child, blended, extraHeadYawRad, extraHeadPitchRad);
+        }
     }
 
     private static TrackClip clip(String animPath, String clipName) {

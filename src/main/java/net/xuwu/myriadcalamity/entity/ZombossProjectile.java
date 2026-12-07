@@ -93,7 +93,7 @@ public final class ZombossProjectile extends Entity {
         boss = owner;
         entityData.set(FIRE, fire);
         double radius = BALL_DIAMETER * .5;
-        Vec3 center = ZombossArena.clamp(muzzle, radius, radius, radius);
+        Vec3 center = ZombossBallMotion.groundedCenter(muzzle, radius);
         launch(center.subtract(0, radius, 0), ZombossBallMotion.launchVelocity(forward));
     }
 

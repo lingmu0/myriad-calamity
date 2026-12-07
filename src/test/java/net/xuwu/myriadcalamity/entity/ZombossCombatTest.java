@@ -102,11 +102,13 @@ public final class ZombossCombatTest {
                 Vec3 muzzle = exposed.muzzle(path.inside());
                 Vec3 visualMouth = exposed.transform(path.inside(), new Vec3(0, ZombossCombat.MOUTH_Y, ZombossCombat.MOUTH_Z));
                 Vec3 velocity = ZombossBallMotion.launchVelocity(exposed.forward());
+                Vec3 horizToTarget = target.subtract(muzzle).multiply(1, 0, 1).normalize();
                 check(muzzle.distanceToSqr(visualMouth) < 1.0E-10, "The launch point is on the enlarged, rotated face");
-                check(near(velocity.length(), ZombossBallMotion.SPEED)
-                    && velocity.normalize().dot(target.subtract(muzzle).normalize()) > .99999, "The sphere follows the head's facing");
+                check(near(velocity.length(), ZombossBallMotion.SPEED) && near(velocity.y, 0.0)
+                    && velocity.normalize().dot(horizToTarget) > .99999, "The sphere rolls horizontally along the head's horizontal aim");
                 double r = ZombossCombat.BALL_RADIUS;
                 check(muzzle.equals(ZombossArena.clamp(muzzle, r, r, r)), "A full sphere fits at the mouth");
+                check(near(ZombossBallMotion.groundedCenter(muzzle, r).y, ZombossArena.FLOOR + r), "Launched sphere starts planted on the floor");
             }
         }
         var unrotated = ZombossCombat.Facing.angles(0, 0).bounds(new Vec3(0, 135, 0));

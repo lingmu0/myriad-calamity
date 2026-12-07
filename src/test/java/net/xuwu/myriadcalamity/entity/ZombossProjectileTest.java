@@ -62,36 +62,55 @@ public final class ZombossProjectileTest {
 
     public static void main(String[] args) {
         rvFlight();
-        Vec3 middle = new Vec3(0, ZombossArena.FLOOR + 6, 0);
-        Vec3 velocity = new Vec3(.35, -.22, .48);
         double radius = 2;
-        var straight = ZombossBallMotion.advance(middle, velocity, radius);
-        check(straight.center().equals(middle.add(velocity)), "Open-room movement follows the launch vector");
-        check(!straight.bounced() && straight.velocity().equals(velocity), "Flight never steers toward a moving target");
+        double floor = ZombossArena.FLOOR + radius;
+        Vec3 grounded = new Vec3(0, floor, 0);
+        Vec3 rollVel = new Vec3(.35, 0, .48);
+        var straight = ZombossBallMotion.advance(grounded, rollVel, radius);
+        check(straight.center().equals(grounded.add(rollVel)), "Open-room rolling follows the horizontal launch vector on the floor");
+        check(!straight.bounced() && straight.velocity().equals(rollVel), "Floor rolling never steers toward a moving target");
+
+        Vec3 highMuzzle = new Vec3(1.5, ZombossArena.FLOOR + 7.5, -2.0);
+        Vec3 launchCenter = ZombossBallMotion.groundedCenter(highMuzzle, radius);
+        check(near(launchCenter.y, floor), "Elemental spheres always spawn grounded on the arena floor");
+        Vec3 upAimVel = ZombossBallMotion.launchVelocity(new Vec3(3.0, 4.0, 4.0));
+        check(near(upAimVel.y, 0.0) && near(upAimVel.length(), ZombossBallMotion.SPEED),
+            "Upward aim still launches strictly horizontally along the floor");
 
         double east = ZombossArena.MAX_X - radius;
         double south = ZombossArena.MAX_Z - radius;
-        var corner = ZombossBallMotion.advance(new Vec3(east - .2, middle.y, south - .3), new Vec3(.5, 0, .4), radius);
+        var corner = ZombossBallMotion.advance(new Vec3(east - .2, floor, south - .3), new Vec3(.5, 0, .4), radius);
         check(corner.bounced() && corner.velocity().equals(new Vec3(-.5, 0, -.4)), "Each wall reflects only its normal component");
-        check(near(corner.center().x, east - .3) && near(corner.center().z, south - .1), "Reflection consumes the rest of the tick inside the room");
+        check(near(corner.center().x, east - .3) && near(corner.center().y, floor) && near(corner.center().z, south - .1),
+            "Reflection consumes the rest of the tick inside the room while staying grounded");
 
-        var offEast = ZombossBallMotion.advance(new Vec3(east - .35, middle.y, 0), new Vec3(.7, 0, 0), radius);
-        AABB nearWall = new AABB(east + radius - .1, middle.y - .5, -.1, east + radius, middle.y + .5, .1);
+        var offEast = ZombossBallMotion.advance(new Vec3(east - .35, floor, 0), new Vec3(.7, 0, 0), radius);
+        AABB nearWall = new AABB(east + radius - .1, floor - .5, -.1, east + radius, floor + .5, .1);
         check(offEast.intersects(nearWall, radius), "The incoming leg of the bounce can hit a target near the wall");
         check(!ZombossBallMotion.sweepsSphere(nearWall, offEast.path().get(0), offEast.center(), radius),
             "Checking just the positions before and after a bounce would miss the wall contact");
-        Vec3 nearWallBall = new Vec3(east + 2.18, middle.y, 0);
+        Vec3 nearWallBall = new Vec3(east + 2.18, floor, 0);
         check(offEast.intersectsSphere(nearWallBall, radius, .25), "Opposite balls can touch along the reflected path");
         check(!ZombossBallMotion.spheresCollide(offEast.path().get(0), offEast.center(), radius, nearWallBall, .25),
             "The chord of a reflection misses contact at its turn");
 
-        double floor = ZombossArena.FLOOR + radius;
-        var land = ZombossBallMotion.advance(new Vec3(0, floor + .1, 0), velocity, radius);
-        check(near(land.center().y, floor) && land.velocity().equals(new Vec3(velocity.x, 0, velocity.z)) && !land.bounced(),
-            "The sphere settles at its radius above the floor, retaining its horizontal momentum");
+        Vec3 airborneVel = new Vec3(.35, -.22, .48);
+        var land = ZombossBallMotion.advance(new Vec3(0, floor + .1, 0), airborneVel, radius);
+        check(near(land.center().y, floor) && land.velocity().equals(new Vec3(airborneVel.x, 0, airborneVel.z)) && !land.bounced(),
+            "An airborne sphere settles at its radius above the floor, retaining its horizontal momentum");
         double ceiling = ZombossArena.CEILING - radius;
         var roof = ZombossBallMotion.advance(new Vec3(0, ceiling - .1, 0), new Vec3(.3, .5, .1), radius);
-        check(near(roof.center().y, ceiling) && roof.velocity().equals(new Vec3(.3, 0, .1)), "The roof keeps the entire sphere inside");
+        check(near(roof.center().y, ceiling) && roof.velocity().y < 0,
+            "Ceiling contact immediately drops the sphere downward instead of rolling along the ceiling");
+        Vec3 fallingPos = roof.center();
+        Vec3 fallingVel = roof.velocity();
+        for (int t = 0; t < 40; t++) {
+            var next = ZombossBallMotion.advance(fallingPos, fallingVel, radius);
+            fallingPos = next.center();
+            fallingVel = next.velocity();
+        }
+        check(near(fallingPos.y, floor) && near(fallingVel.y, 0.0),
+            "Any airborne sphere falls under gravity onto the arena floor and never rolls in mid-air");
 
         AABB target = new AABB(-.05, -.05, -.05, .05, .05, .05);
         check(ZombossBallMotion.sweepsSphere(target, new Vec3(-2, .5, 0), new Vec3(2, .5, 0), 1), "A fast sphere cannot skip through a target");

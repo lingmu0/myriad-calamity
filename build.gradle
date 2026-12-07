@@ -211,7 +211,12 @@ tasks.register('stevePvpTest', JavaExec) {
     classpath = sourceSets.test.runtimeClasspath
     mainClass = 'net.xuwu.myriadcalamity.world.StevePvpTest'
 }
-tasks.named('check') { dependsOn 'stevePvpTest' }
+tasks.register('celestialChampionTest', JavaExec) {
+    dependsOn testClasses
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'net.xuwu.myriadcalamity.entity.CelestialChampionTest'
+}
+tasks.named('check') { dependsOn 'stevePvpTest', 'celestialChampionTest' }
 tasks.register('zombossPortTest', JavaExec) {
     dependsOn testClasses, 'reobfJar'
     classpath = sourceSets.test.runtimeClasspath

@@ -49,6 +49,12 @@ public final class BattleMusicRules {
         return !sameLevel || !sameBoss || !trackActive;
     }
 
+    /** Whether the 3-phase Celestial Champion OST must be (re)started or crossfaded to a new phase. */
+    public static boolean restartCelestialTrack(boolean sameLevel,boolean sameBoss,boolean trackActive,
+                                                int currentPhase,int wantedPhase) {
+        return !sameLevel || !sameBoss || !trackActive || currentPhase != wantedPhase;
+    }
+
     /**
      * Returns true when a looping encounter track enters its tail crossfade window so the next loop
      * copy can fade in smoothly underneath the outgoing tail instead of hard-cutting at EOF.

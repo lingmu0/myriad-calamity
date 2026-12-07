@@ -79,7 +79,12 @@ public class MutantZombieRenderer extends EntityRenderer<MutantZombie> {
         modelSpace.mulPose(Axis.YP.rotationDegrees(180.0F - bodyYaw));
         float extraYawRad = applyHeadLook ? -netHeadYaw * Mth.DEG_TO_RAD : 0.0F;
         float extraPitchRad = applyHeadLook ? -headPitch * Mth.DEG_TO_RAD : 0.0F;
-        ZombossGeoRenderer.render("mutant_zombie", "mutant_zombie", clip, seconds,
+        float clockTicks = entity.tickCount + partialTick;
+        float blendTicks = clip.equals("idle") || clip.equals("walk") ? 5.0F
+            : (clip.equals("slam") || clip.equals("throw") ? 2.5F : 4.0F);
+        String clipKey = entity.deathTime > 0 ? ("death:" + clip) : clip;
+        ZombossGeoRenderer.render(entity, clipKey, clockTicks, blendTicks,
+            "mutant_zombie", "mutant_zombie", clip, seconds,
             poseStack, modelSpace, buffer, null, packedLight, overlay, color,
             null, extraYawRad, extraPitchRad);
     }

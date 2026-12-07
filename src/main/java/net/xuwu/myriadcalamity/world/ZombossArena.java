@@ -4,7 +4,9 @@ import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.Set;
 import java.util.UUID;
+import net.minecraft.ChatFormatting;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.core.registries.Registries;
@@ -27,6 +29,7 @@ import net.minecraft.world.item.BucketItem;
 import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 import net.minecraftforge.eventbus.api.EventPriority;
@@ -71,6 +74,8 @@ public final class ZombossArena {
     }
 
     public static boolean inRealm(Level level) { return RealmKey.LEVEL.equals(level.dimension()); }
+    public static boolean allowsCelestialOrb(ResourceLocation dimensionId) { return dimensionId == null || !ID.equals(dimensionId); }
+    public static ResourceKey<Level> realmKey() { return RealmKey.LEVEL; }
 
     public static boolean addResurrectedSummon(ServerLevel level, MutantZombie summoner, Zombie zombie) {
         if (!inRealm(level)) return false;
@@ -98,6 +103,22 @@ public final class ZombossArena {
         return pos.getY() == FLOOR && pos.getX() >= MIN_X && pos.getX() < MAX_X && pos.getZ() >= MIN_Z && pos.getZ() < MAX_Z;
     }
 
+    public static boolean hasSolidTombstoneSupport(Level level, BlockPos pos) {
+        if (!tombstoneSite(pos)) return false;
+        BlockPos below = pos.below();
+        return level.getBlockState(below).isFaceSturdy(level, below, Direction.UP);
+    }
+
+    private static BlockState floorStateFor(int x, int z) {
+        boolean rim = x == MIN_X || x == MAX_X - 1 || z == MIN_Z || z == MAX_Z - 1;
+        boolean marker = rim && (Math.floorMod(x, 6) == 0 || Math.floorMod(z, 6) == 0);
+        if (x == 0 && z == 11) marker = true;
+        if (marker) return Blocks.SEA_LANTERN.defaultBlockState();
+        return (rim || (x ^ z) % 2 == 0)
+            ? Blocks.POLISHED_BLACKSTONE.defaultBlockState()
+            : Blocks.POLISHED_BLACKSTONE_BRICKS.defaultBlockState();
+    }
+
     static boolean canMineTombstone(boolean challenger, boolean tracked, boolean isBase) {
         return challenger && tracked && isBase;
     }
@@ -109,7 +130,16 @@ public final class ZombossArena {
     }
 
     public static boolean placeTombstoneBase(ServerLevel level, Zomboss owner, BlockPos pos) {
-        if (!inRealm(level) || !tombstoneSite(pos) || !level.isEmptyBlock(pos)) return false;
+        if (!inRealm(level) || !tombstoneSite(pos)
+                || !level.isEmptyBlock(pos) || !level.isEmptyBlock(pos.above()) || !level.isEmptyBlock(pos.above(2))) {
+            return false;
+        }
+        // Guarantee solid arena floor directly underneath before placing any tombstone base (never float in mid-air!)
+        if (!hasSolidTombstoneSupport(level, pos)) {
+            BlockPos below = pos.below();
+            level.setBlock(below, floorStateFor(pos.getX(), pos.getZ()), 2);
+            if (!hasSolidTombstoneSupport(level, pos)) return false;
+        }
         var data = ZombossArenaData.get(level.getServer());
         if (data.boss != owner || !data.tombstoneBases.add(pos.immutable())) return false;
         data.setDirty();
@@ -181,7 +211,7 @@ public final class ZombossArena {
             return;
         }
 
-        buildOnce(arena, data);
+        ensureArenaIntact(arena, data);
         clearTombstoneBases(arena, data);
         Zomboss boss = MyriadCalamity.ZOMBOSS.get().create(arena);
         if (boss == null) {
@@ -207,29 +237,38 @@ public final class ZombossArena {
         }
     }
 
-    private static void buildOnce(ServerLevel level, ZombossArenaData data) {
-        if (data.built) return;
-        var barrier = Blocks.BARRIER.defaultBlockState();
-        var floor = Blocks.POLISHED_BLACKSTONE.defaultBlockState();
-        var tile = Blocks.POLISHED_BLACKSTONE_BRICKS.defaultBlockState();
-        var lamp = Blocks.SEA_LANTERN.defaultBlockState();
+    /** Ensures the Zomboss void room shell, floor, and interior air are intact (heals prior damage too). */
+    private static void ensureArenaIntact(ServerLevel level, ZombossArenaData data) {
+        BlockState barrier = Blocks.BARRIER.defaultBlockState();
+        BlockState air = Blocks.AIR.defaultBlockState();
+        BlockPos.MutableBlockPos cursor = new BlockPos.MutableBlockPos();
         for (int x = MIN_X - 1; x <= MAX_X; x++) {
             for (int z = MIN_Z - 1; z <= MAX_Z; z++) {
                 boolean wall = x < MIN_X || x == MAX_X || z < MIN_Z || z == MAX_Z;
-                level.setBlock(new BlockPos(x, CEILING, z), barrier, 2);
-                level.setBlock(new BlockPos(x, FLOOR - 2, z), barrier, 2);
+                setIfDifferent(level, cursor.set(x, CEILING, z), barrier);
+                setIfDifferent(level, cursor.set(x, FLOOR - 2, z), barrier);
                 if (wall) {
-                    for (int y = FLOOR - 1; y < CEILING; y++) level.setBlock(new BlockPos(x, y, z), barrier, 2);
+                    for (int y = FLOOR - 1; y < CEILING; y++) {
+                        setIfDifferent(level, cursor.set(x, y, z), barrier);
+                    }
                     continue;
                 }
-                boolean rim = x == MIN_X || x == MAX_X - 1 || z == MIN_Z || z == MAX_Z - 1;
-                boolean marker = rim && (Math.floorMod(x, 6) == 0 || Math.floorMod(z, 6) == 0);
-                if (x == 0 && z == 11) marker = true;
-                level.setBlock(new BlockPos(x, FLOOR - 1, z), marker ? lamp : rim || (x ^ z) % 2 == 0 ? floor : tile, 2);
+                setIfDifferent(level, cursor.set(x, FLOOR - 1, z), floorStateFor(x, z));
+                for (int y = FLOOR; y < CEILING; y++) {
+                    setIfDifferent(level, cursor.set(x, y, z), air);
+                }
             }
         }
-        data.built = true;
-        data.setDirty();
+        if (!data.built) {
+            data.built = true;
+            data.setDirty();
+        }
+    }
+
+    private static void setIfDifferent(ServerLevel level, BlockPos pos, BlockState expected) {
+        if (!level.getBlockState(pos).equals(expected)) {
+            level.setBlock(pos, expected, 2);
+        }
     }
 
     private static void refreshTicket(ServerLevel level) {
@@ -458,6 +497,13 @@ public final class ZombossArena {
     @SubscribeEvent
     public static void interact(PlayerInteractEvent.RightClickBlock event) {
         if (!inRealm(event.getLevel())) return;
+        if (event.getItemStack().is(MyriadCalamity.CELESTIAL_ORB.get())) {
+            event.setCanceled(true);
+            event.setCancellationResult(InteractionResult.FAIL);
+            event.getEntity().displayClientMessage(Component.translatable("message.myriad_calamity.celestial_orb_zomboss_arena")
+                .withStyle(ChatFormatting.RED), true);
+            return;
+        }
         if (event.getItemStack().is(MyriadCalamity.DEBUG_PROJECTILE_STICK.get())) {
             event.setUseBlock(Event.Result.DENY);
             return;
@@ -472,7 +518,15 @@ public final class ZombossArena {
 
     @SubscribeEvent
     public static void protectBuckets(PlayerInteractEvent.RightClickItem event) {
-        if (inRealm(event.getLevel()) && event.getItemStack().getItem() instanceof BucketItem) event.setCanceled(true);
+        if (!inRealm(event.getLevel())) return;
+        if (event.getItemStack().is(MyriadCalamity.CELESTIAL_ORB.get())) {
+            event.setCanceled(true);
+            event.setCancellationResult(InteractionResult.FAIL);
+            event.getEntity().displayClientMessage(Component.translatable("message.myriad_calamity.celestial_orb_zomboss_arena")
+                .withStyle(ChatFormatting.RED), true);
+            return;
+        }
+        if (event.getItemStack().getItem() instanceof BucketItem) event.setCanceled(true);
     }
 
     @SubscribeEvent

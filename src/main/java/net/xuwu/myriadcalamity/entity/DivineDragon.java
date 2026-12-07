@@ -663,16 +663,18 @@ public final class DivineDragon extends Monster {
     }
 
     private LivingEntity resolveTarget() {
+        LivingEntity cur = getTarget();
+        if (cur != null && cur != this && !(cur instanceof DragonPart) && cur.isAlive()
+                && !cur.isSpectator() && !(cur instanceof Player p && p.isCreative())
+                && cur.distanceToSqr(this) < 155.0 * 155.0) {
+            return cur;
+        }
         if (arenaOwner != null && level() instanceof ServerLevel sl) {
             ServerPlayer owner = sl.getServer().getPlayerList().getPlayer(arenaOwner);
             if (owner != null && owner.level() == level() && owner.isAlive() && !owner.isSpectator() && !owner.isCreative()) {
                 setTarget(owner);
                 return owner;
             }
-        }
-        LivingEntity cur = getTarget();
-        if (cur != null && cur.isAlive() && !cur.isSpectator() && cur.distanceToSqr(this) < 155.0 * 155.0) {
-            return cur;
         }
         Player nearest = level().getNearestPlayer(getX(), getY(), getZ(), 150.0,
             e -> e instanceof Player p && p.isAlive() && !p.isSpectator() && !p.isCreative());

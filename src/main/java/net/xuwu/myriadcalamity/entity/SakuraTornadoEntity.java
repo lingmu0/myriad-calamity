@@ -11,6 +11,7 @@ import net.minecraft.network.syncher.EntityDataAccessor;
 import net.minecraft.network.syncher.EntityDataSerializers;
 import net.minecraft.network.syncher.SynchedEntityData;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.util.Mth;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.LivingEntity;
@@ -20,13 +21,10 @@ import net.minecraft.world.phys.Vec3;
 import net.minecraftforge.network.NetworkHooks;
 import net.xuwu.myriadcalamity.MyriadCalamity;
 
-/**
- * Wandering Cloud-Sea Tornado with a damaging core and a benign outer updraft.
- * The updraft carries challengers over ground shockwaves and sweeps.
- */
+/** A wandering Cloud-Sea Tornado with a damaging core and an outer updraft that lifts challengers over sweeps. */
 public final class SakuraTornadoEntity extends Entity {
     private static final EntityDataAccessor<Integer> DATA_MAX_AGE = SynchedEntityData.defineId(SakuraTornadoEntity.class, EntityDataSerializers.INT);
-    private static final EntityDataAccessor<Integer> DATA_AGE = SynchedEntityData.defineId(SakuraTornadoEntity.class, EntityDataSerializers.INT);
+    private static final EntityDataAccessor<Long> DATA_SPAWN_TICK = SynchedEntityData.defineId(SakuraTornadoEntity.class, EntityDataSerializers.LONG);
 
     private UUID ownerId;
     private double orbitCenterX = 0.5, orbitCenterZ = 0.5;
@@ -34,11 +32,24 @@ public final class SakuraTornadoEntity extends Entity {
     private double orbitAngle = 0.0;
     private double angularSpeed = 0.014;
     private float coreDamage = 7.0F;
+    private int serverAge = 0;
     private final Map<UUID, Integer> hitCooldowns = new HashMap<>();
+
+    // Client-side strictly monotonic animation clock & smooth multi-step network position interpolation
+    private boolean clientAgeInit = false;
+    private boolean clientAgeSynced = false;
+    private int clientAge = 0;
+    private int lerpSteps = 0;
+    private double lerpX;
+    private double lerpY;
+    private double lerpZ;
 
     public SakuraTornadoEntity(EntityType<? extends SakuraTornadoEntity> type, Level level) {
         super(type, level);
         this.noPhysics = true;
+        if (!level.isClientSide) {
+            entityData.set(DATA_SPAWN_TICK, level.getGameTime());
+        }
     }
 
     public static SakuraTornadoEntity create(Level level, DivineDragon owner,
@@ -53,31 +64,97 @@ public final class SakuraTornadoEntity extends Entity {
         t.orbitAngle = orbitAngle;
         t.angularSpeed = angularSpeed;
         t.coreDamage = coreDamage;
+        t.serverAge = 0;
         t.setPos(spawnX, floorY, spawnZ);
+        t.xo = spawnX;
+        t.yo = floorY;
+        t.zo = spawnZ;
         t.entityData.set(DATA_MAX_AGE, maxAge);
-        t.entityData.set(DATA_AGE, 0);
+        t.entityData.set(DATA_SPAWN_TICK, level.getGameTime());
         return t;
     }
 
     @Override
     protected void defineSynchedData() {
         entityData.define(DATA_MAX_AGE, 240);
-        entityData.define(DATA_AGE, 0);
+        entityData.define(DATA_SPAWN_TICK, -1L);
+    }
+
+    @Override
+    public void onSyncedDataUpdated(EntityDataAccessor<?> key) {
+        super.onSyncedDataUpdated(key);
+        if (DATA_SPAWN_TICK.equals(key) && level().isClientSide && !clientAgeSynced) {
+            long spawnTick = entityData.get(DATA_SPAWN_TICK);
+            if (spawnTick >= 0L) {
+                int synced = Mth.clamp((int) (level().getGameTime() - spawnTick), 0, Math.max(0, maxAge()));
+                if (!clientAgeInit || Math.abs(synced - clientAge) > 3) {
+                    clientAge = synced;
+                }
+                clientAgeInit = true;
+                clientAgeSynced = true;
+            }
+        }
     }
 
     public int maxAge() { return entityData.get(DATA_MAX_AGE); }
-    public float age(float partial) { return entityData.get(DATA_AGE) + partial; }
+
+    private void ensureClientAgeInit() {
+        if (!clientAgeInit) {
+            long spawnTick = entityData.get(DATA_SPAWN_TICK);
+            if (spawnTick >= 0L) {
+                clientAge = Mth.clamp((int) (level().getGameTime() - spawnTick), 0, Math.max(0, maxAge()));
+                clientAgeSynced = true;
+            } else {
+                clientAge = 0;
+            }
+            clientAgeInit = true;
+        }
+    }
+
+    /** Strictly monotonic sub-tick age for silky 120+ FPS tornado animation without network sawtooth jitter. */
+    public float age(float partial) {
+        if (level().isClientSide) {
+            ensureClientAgeInit();
+            return clientAge + partial;
+        }
+        return serverAge + partial;
+    }
+
     public float lifeProgress(float partial) { return Math.min(1.0F, age(partial) / Math.max(1, maxAge())); }
+
+    @Override
+    public void lerpTo(double x, double y, double z, float yRot, float xRot, int steps, boolean teleport) {
+        if (distanceToSqr(x, y, z) > 12.0D * 12.0D) {
+            setPos(x, y, z);
+            lerpSteps = 0;
+            return;
+        }
+        lerpX = x;
+        lerpY = y;
+        lerpZ = z;
+        lerpSteps = Math.max(2, steps);
+    }
 
     @Override
     public void tick() {
         super.tick();
         if (level().isClientSide) {
+            if (!clientAgeInit) {
+                ensureClientAgeInit();
+            } else {
+                clientAge++;
+            }
+            if (lerpSteps > 0) {
+                double nx = getX() + (lerpX - getX()) / lerpSteps;
+                double ny = getY() + (lerpY - getY()) / lerpSteps;
+                double nz = getZ() + (lerpZ - getZ()) / lerpSteps;
+                lerpSteps--;
+                setPos(nx, ny, nz);
+            }
             spawnClientParticles();
             return;
         }
-        int age = entityData.get(DATA_AGE) + 1;
-        entityData.set(DATA_AGE, age);
+        int age = ++serverAge;
 
         // Gently wander along the arena combat ring (r = 44..78)
         orbitAngle += angularSpeed;
@@ -98,8 +175,9 @@ public final class SakuraTornadoEntity extends Entity {
             double h = random.nextDouble() * DivineDragonMath.TORNADO_HEIGHT;
             double frac = h / DivineDragonMath.TORNADO_HEIGHT;
             double r = 3.6 + frac * 7.2;
-            double a = (tickCount * 0.30) + i * 1.57 + frac * 5.0;
-            level().addParticle(i == 0 ? ParticleTypes.END_ROD : ParticleTypes.CHERRY_LEAVES,
+            double a = tickCount * 0.26 + i * (Math.PI * 2.0) / 4.0 + frac * 8.0;
+            boolean spark = i == 0 && tickCount % 3 == 0;
+            level().addParticle(spark ? ParticleTypes.END_ROD : ParticleTypes.CHERRY_LEAVES,
                 getX() + Math.cos(a) * r, getY() + h, getZ() + Math.sin(a) * r,
                 -Math.sin(a) * 0.24, 0.16, Math.cos(a) * 0.24);
         }
@@ -127,9 +205,10 @@ public final class SakuraTornadoEntity extends Entity {
                     target.hurtMarked = true;
                 }
             } else if (eff.inUpdraft()) {
+                // Ease off the lift once the target reaches the top of the updraft.
                 Vec3 vel = target.getDeltaMovement();
                 double maxAirY = getY() + 16.0;
-                double vy = Math.max(vel.y, target.getY() < maxAirY ? 0.60 : 0.10);
+                double vy = target.getY() < maxAirY ? Math.max(vel.y, 0.60) : Math.max(vel.y, 0.10);
                 target.setDeltaMovement(vel.x, vy, vel.z);
                 target.fallDistance = 0.0F;
                 target.hurtMarked = true;
@@ -164,7 +243,8 @@ public final class SakuraTornadoEntity extends Entity {
         angularSpeed = tag.getDouble("AngSpd");
         coreDamage = tag.getFloat("Damage");
         entityData.set(DATA_MAX_AGE, tag.getInt("MaxAge"));
-        entityData.set(DATA_AGE, tag.getInt("Age"));
+        serverAge = Math.max(0, tag.getInt("Age"));
+        entityData.set(DATA_SPAWN_TICK, level().getGameTime() - serverAge);
     }
 
     @Override
@@ -177,7 +257,7 @@ public final class SakuraTornadoEntity extends Entity {
         tag.putDouble("AngSpd", angularSpeed);
         tag.putFloat("Damage", coreDamage);
         tag.putInt("MaxAge", maxAge());
-        tag.putInt("Age", entityData.get(DATA_AGE));
+        tag.putInt("Age", serverAge);
     }
 
     @Override

@@ -228,11 +228,13 @@ public final class CogworkDancer extends Monster {
         }
         if(tickCount%10==0) updateBossBar(mate);
         // The lane network belongs to the arena; moving to its far side must not cancel one half.
-        Player target=action()==BARRAGE
-            ? level().getNearestPlayer(arena.x,arena.y,arena.z,32,p -> p instanceof Player player && validTarget(player))
-            : level().getNearestPlayer(getX(),getY(),getZ(),32,p -> p instanceof Player player && validTarget(player)
-                && p.position().distanceToSqr(arena)<32*32 && hasLineOfSight(p));
-        setTarget(target);
+        LivingEntity target=resolveCombatTarget(mate);
+        if(target!=null) {
+            setTarget(target);
+            if(mate!=null && mate.getTarget()!=target) mate.setTarget(target);
+        } else {
+            setTarget(null);
+        }
         if(target==null) { cancelAttack(); hoverHome(); return; }
         if(action()!=IDLE) { tickAttack(); return; }
         hoverHome();
@@ -262,7 +264,22 @@ public final class CogworkDancer extends Monster {
         }
         cooldown=CombatMath.attackCooldown(phase(),solo);
     }
-    private boolean validTarget(Player p) { return p.isAlive() && !p.isCreative() && !p.isSpectator(); }
+    @Nullable private LivingEntity resolveCombatTarget(@Nullable CogworkDancer mate) {
+        LivingEntity forced=getTarget();
+        if(forced!=null && validTarget(forced) && forced.distanceToSqr(this)<=48*48) return forced;
+        if(mate!=null) {
+            LivingEntity mateTarget=mate.getTarget();
+            if(mateTarget!=null && validTarget(mateTarget) && mateTarget.distanceToSqr(this)<=48*48) return mateTarget;
+        }
+        return action()==BARRAGE
+            ? level().getNearestPlayer(arena.x,arena.y,arena.z,32,p -> p instanceof Player player && validTarget(player))
+            : level().getNearestPlayer(getX(),getY(),getZ(),32,p -> p instanceof Player player && validTarget(player)
+                && p.position().distanceToSqr(arena)<32*32 && hasLineOfSight(p));
+    }
+    private boolean validTarget(@Nullable LivingEntity e) {
+        if(e==null || e==this || e instanceof CogworkDancer || !e.isAlive() || e.level()!=level() || isAlliedTo(e)) return false;
+        return !(e instanceof Player p && (p.isCreative() || p.isSpectator()));
+    }
     private void enforceArenaBoundary() {
         if(!(level() instanceof ServerLevel server)) return;
         double radius=CombatMath.FIGHT_BOUNDARY_RADIUS, maxPull=48;
@@ -378,7 +395,11 @@ public final class CogworkDancer extends Monster {
         entityData.set(NEXT_PLAN,plan);
     }
     private void clearQueued() { entityData.set(NEXT_PLAN,new CompoundTag()); }
-    @Nullable private Player currentArenaTarget() {
+    @Nullable private LivingEntity currentArenaTarget() {
+        LivingEntity forced=getTarget();
+        if(forced!=null && validTarget(forced) && forced.distanceToSqr(this)<=48*48) return forced;
+        CogworkDancer mate=partner();
+        if(mate!=null && validTarget(mate.getTarget()) && mate.getTarget().distanceToSqr(this)<=48*48) return mate.getTarget();
         return level().getNearestPlayer(arena.x,arena.y,arena.z,32,
             p -> p instanceof Player player && validTarget(player) && p.position().distanceToSqr(arena)<32*32);
     }
@@ -394,7 +415,7 @@ public final class CogworkDancer extends Monster {
         long started=entityData.get(STARTED),age=level().getGameTime()-started;
         // A plan is created during the coordinator tick, so its first observed tick can be age 1.
         if(age<0 || age>1 || warningLockStarted==started) return;
-        Player target=currentArenaTarget();
+        LivingEntity target=currentArenaTarget();
         if(target==null) return;
         warningLockStarted=started;
         Vec3 aim=clampToArena(target.position(),13.5);
@@ -417,7 +438,7 @@ public final class CogworkDancer extends Monster {
         if(next!=DASH && next!=SLAM || !plan.contains("t")) return;
         long now=level().getGameTime();
         if(now!=plan.getLong("t") || plan.getBoolean("locked")) return;
-        Player target=currentArenaTarget();
+        LivingEntity target=currentArenaTarget();
         if(target==null) return;
         Vec3 aim=clampToArena(target.position(),13.5);
         if(next==DASH) {
@@ -447,7 +468,7 @@ public final class CogworkDancer extends Monster {
         boolean lockedAtWarning=plan.getBoolean("locked");
         if(phase()==3 && (plan.getInt("a")==DASH || plan.getInt("a")==SLAM) && !plan.getBoolean("locked")) {
             // If a loaded or lagged entity missed the exact warning tick, still lock at activation.
-            Player target=currentArenaTarget();
+            LivingEntity target=currentArenaTarget();
             if(target!=null) {
                 Vec3 aim=clampToArena(target.position(),13.5);
                 int next=plan.getInt("a");
@@ -629,7 +650,7 @@ public final class CogworkDancer extends Monster {
         if(active>=CombatMath.BARRAGE_ACTIVE_TICKS)finishAttack();
     }
     private void strikeGroundWave(Vec3 center,double radius,double width,float damage) {
-        for(Player p:level().getEntitiesOfClass(Player.class,new AABB(center,center).inflate(radius+width+1,2,radius+width+1),this::validTarget)) {
+        for(LivingEntity p:level().getEntitiesOfClass(LivingEntity.class,new AABB(center,center).inflate(radius+width+1,2,radius+width+1),this::validTarget)) {
             if(!CombatMath.touchesGroundWave(p.getY(),p.getBoundingBox().maxY,center.y))continue;
             double distance=Math.hypot(p.getX()-center.x,p.getZ()-center.z);
             if(CombatMath.inRing(distance,radius,width+p.getBbWidth()*0.5) && hasLineOfSight(p))hit(p,damage);
@@ -637,24 +658,24 @@ public final class CogworkDancer extends Monster {
     }
     private void strikeSegment(Vec3 a,Vec3 b,double radius,float damage) {
         AABB area=new AABB(a,b).inflate(radius,2, radius);
-        for(Player p:level().getEntitiesOfClass(Player.class,area,this::validTarget)) {
+        for(LivingEntity p:level().getEntitiesOfClass(LivingEntity.class,area,this::validTarget)) {
             if(p.getBoundingBox().maxY<a.y || p.getY()>a.y+2.8) continue;
             double reach=radius+p.getBbWidth()*0.5;
             if(CombatMath.segmentDistanceSquared(p.getX(),p.getZ(),a.x,a.z,b.x,b.z)<=reach*reach && hasLineOfSight(p)) hit(p,damage);
         }
     }
     private void strikeRing(Vec3 center,double radius,double width,double height,float damage) {
-        for(Player p:level().getEntitiesOfClass(Player.class,new AABB(center,center).inflate(radius+width+1,height+2,radius+width+1),this::validTarget)) {
+        for(LivingEntity p:level().getEntitiesOfClass(LivingEntity.class,new AABB(center,center).inflate(radius+width+1,height+2,radius+width+1),this::validTarget)) {
             if(p.getY()>center.y+height || p.getBoundingBox().maxY<center.y) continue;
             double distance=Math.sqrt(Math.pow(p.getX()-center.x,2)+Math.pow(p.getZ()-center.z,2));
             if(CombatMath.inRing(distance,radius,width+p.getBbWidth()*0.5) && hasLineOfSight(p)) hit(p,damage);
         }
     }
-    private void hit(Player player,float damage) {
-        if(hitThisAttack.contains(player.getUUID())) return;
-        if(player.hurt(damageSources().mobAttack(this),damage)) {
-            hitThisAttack.add(player.getUUID());
-            player.knockback(0.55, getX()-player.getX(), getZ()-player.getZ());
+    private void hit(LivingEntity target,float damage) {
+        if(hitThisAttack.contains(target.getUUID())) return;
+        if(target.hurt(damageSources().mobAttack(this),damage)) {
+            hitThisAttack.add(target.getUUID());
+            target.knockback(0.55, getX()-target.getX(), getZ()-target.getZ());
         }
     }
     private void ring(Vec3 at,double radius) {
@@ -694,7 +715,7 @@ public final class CogworkDancer extends Monster {
         if(!damaged || getHealth()>=before)return damaged;
         if(solo)return true;
         mate.setHealth(getHealth());
-        if(source.getEntity() instanceof Player) { lastStruck=getUUID();mate.lastStruck=lastStruck; }
+        if(source.getEntity() instanceof LivingEntity) { lastStruck=getUUID();mate.lastStruck=lastStruck; }
         if(CombatMath.phaseThresholdReached(getHealth(),getMaxHealth(),phase())) {
             if(phase()<3) {
                 int next=phase()+1;

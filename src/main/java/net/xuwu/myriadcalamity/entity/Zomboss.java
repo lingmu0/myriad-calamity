@@ -253,17 +253,21 @@ public final class Zomboss extends Mob {
             return;
         }
         if (!encounter.allowsCombat()) return;
+        LivingEntity forcedTarget = getTarget();
+        LivingEntity combatTarget = (forcedTarget != null && forcedTarget != this && forcedTarget.isAlive()
+            && !friendlySummonDamage(this, forcedTarget) && !(forcedTarget instanceof Part) && !(forcedTarget instanceof ZombossTombstone))
+            ? forcedTarget : player;
         tickTombstones(level);
         if (skill == null) {
-            if (cooldown > ZombossCombat.STEP_TICKS * 2 && approach(player)) cooldown -= ZombossCombat.STEP_TICKS * 2;
-            else if (--cooldown <= 0) begin(player);
+            if (cooldown > ZombossCombat.STEP_TICKS * 2 && approach(combatTarget)) cooldown -= ZombossCombat.STEP_TICKS * 2;
+            else if (--cooldown <= 0) begin(combatTarget);
             return;
         }
         age++;
         switch (skill) {
             case STOMP -> stomp(level);
             case SUMMON -> {
-                if (age == 20) summon(level, player);
+                if (age == 20) summon(level, combatTarget);
                 if (age >= 30) end();
             }
             case RV -> {
@@ -274,20 +278,20 @@ public final class Zomboss extends Mob {
                 if (age == 24) throwRv(level);
                 if (age >= 42) end();
             }
-            case ELEMENTAL -> elemental(level, player);
+            case ELEMENTAL -> elemental(level, combatTarget);
             case JUMP_SLAM -> jumpSlam(level);
             case TOMBSTONES -> {
-                if (age == 23) raiseTombstones(level, player);
+                if (age == 23) raiseTombstones(level, combatTarget);
                 if (age >= 38) end();
             }
         }
     }
 
-    private void begin(ServerPlayer player) {
+    private void begin(LivingEntity targetEntity) {
         skill = SKILLS[nextSkill];
         nextSkill = (nextSkill + 1) % SKILLS.length;
         age = 0;
-        Vec3 target = player.position();
+        Vec3 target = targetEntity.position();
         steppingLeg = target.distanceToSqr(leftLeg.position()) < target.distanceToSqr(rightLeg.position()) ? leftLeg : rightLeg;
         aim = ZombossArena.clamp(new Vec3(target.x, ZombossArena.FLOOR, target.z), 2.1, 0, 0);
         switch (skill) {
@@ -323,9 +327,9 @@ public final class Zomboss extends Mob {
 
     private Vec3 stance() { return leftLeg.position().lerp(rightLeg.position(), .5); }
 
-    private boolean approach(ServerPlayer player) {
+    private boolean approach(LivingEntity target) {
         Vec3 center = stance();
-        Vec3 toward = player.position().subtract(center).multiply(1, 0, 1);
+        Vec3 toward = target.position().subtract(center).multiply(1, 0, 1);
         if (toward.horizontalDistanceSqr() < 16) return false;
         Vec3 dest = center.add(toward.normalize().scale(Math.min(3.6, toward.length() - 3.5)));
         double sideMargin = ZombossCombat.LEG_WIDTH * .5 + 1;
@@ -498,7 +502,7 @@ public final class Zomboss extends Mob {
         }
     }
 
-    private void summon(ServerLevel level, ServerPlayer player) {
+    private void summon(ServerLevel level, LivingEntity target) {
         var budget = summonBudget(level);
         boolean mutantPresent = !budget.canAddMutant();
         int slots = Math.min(3, budget.slots(summonLimit));
@@ -506,7 +510,7 @@ public final class Zomboss extends Mob {
             boolean mutant = !mutantPresent && (!summonedOnce || random.nextInt(4) == 0);
             EntityType<? extends Mob> type = mutant ? (random.nextBoolean() ? MyriadCalamity.MUTANT_ZOMBIE.get() : MyriadCalamity.MUTANT_SKELETON.get())
                 : random.nextBoolean() ? EntityType.ZOMBIE : EntityType.SKELETON;
-            if (spawnSummon(level, player, type)) {
+            if (spawnSummon(level, target, type)) {
                 mutantPresent |= mutant;
                 summonedOnce = true;
             }
@@ -547,7 +551,7 @@ public final class Zomboss extends Mob {
         if (mob instanceof Zombie zombie) zombie.getAttribute(Attributes.SPAWN_REINFORCEMENTS_CHANCE).setBaseValue(0);
     }
 
-    private boolean spawnSummon(ServerLevel level, ServerPlayer player, EntityType<? extends Mob> type) {
+    private boolean spawnSummon(ServerLevel level, LivingEntity target, EntityType<? extends Mob> type) {
         Mob mob = type.create(level);
         if (mob == null) return false;
         mob.refreshDimensions();
@@ -556,13 +560,13 @@ public final class Zomboss extends Mob {
         for (int attempt = 0; attempt < 10; attempt++) {
             double angle = random.nextDouble() * Math.PI * 2;
             double radius = 5 + random.nextDouble() * 6;
-            Vec3 pos = ZombossArena.clamp(new Vec3(player.getX() + Math.cos(angle) * radius, ZombossArena.FLOOR,
-                player.getZ() + Math.sin(angle) * radius), 1.2, 0, mob.getBbHeight());
-            if (pos.distanceToSqr(player.position()) < 9) continue;
+            Vec3 pos = ZombossArena.clamp(new Vec3(target.getX() + Math.cos(angle) * radius, ZombossArena.FLOOR,
+                target.getZ() + Math.sin(angle) * radius), 1.2, 0, mob.getBbHeight());
+            if (pos.distanceToSqr(target.position()) < 9) continue;
             mob.moveTo(pos.x, pos.y, pos.z, random.nextFloat() * 360, 0);
             if (!level.noCollision(mob) || !level.getEntities(mob, mob.getBoundingBox(), Entity::isAlive).isEmpty()) continue;
             if (!level.addFreshEntity(mob)) return false;
-            if (!player.isCreative()) mob.setTarget(player);
+            if (!(target instanceof ServerPlayer sp && sp.isCreative())) mob.setTarget(target);
             boolean isMutant = mob instanceof MutantZombie || mob instanceof MutantSkeleton;
             float portalRadius = isMutant ? 2.4F : 1.45F;
             PixelFx.groundRing(level, Kind.PORTAL_RIFT, pos.add(0, .015, 0), portalRadius, portalRadius, 24, 0x84FF52, true);
@@ -578,7 +582,7 @@ public final class Zomboss extends Mob {
         return false;
     }
 
-    private void raiseTombstones(ServerLevel level, ServerPlayer player) {
+    private void raiseTombstones(ServerLevel level, LivingEntity target) {
         int slots = ZombossTombstoneRules.spawnSlots(tombstoneLimit, tombstones.size());
         for (int i = 0; i < slots; i++) {
             ZombossTombstone marker = MyriadCalamity.ZOMBOSS_TOMBSTONE.get().create(level);
@@ -586,10 +590,15 @@ public final class Zomboss extends Mob {
             for (int attempt = 0; attempt < 14; attempt++) {
                 double angle = random.nextDouble() * Math.PI * 2;
                 double radius = 3.75 + random.nextDouble() * 5;
-                Vec3 center = ZombossArena.clamp(new Vec3(player.getX() + radius * Math.cos(angle), ZombossArena.FLOOR,
-                    player.getZ() + radius * Math.sin(angle)), 1.2, 0, 3);
-                BlockPos base = BlockPos.containing(center);
-                if (Vec3.atBottomCenterOf(base).distanceToSqr(player.position()) < 9 || !level.isEmptyBlock(base)) continue;
+                Vec3 center = ZombossArena.clamp(new Vec3(target.getX() + radius * Math.cos(angle), ZombossArena.FLOOR,
+                    target.getZ() + radius * Math.sin(angle)), 1.2, 0, 3);
+                BlockPos base = BlockPos.containing(center.x, ZombossArena.FLOOR, center.z);
+                double dx = (base.getX() + 0.5) - target.getX();
+                double dz = (base.getZ() + 0.5) - target.getZ();
+                if (dx * dx + dz * dz < 9.0
+                        || !level.isEmptyBlock(base) || !level.isEmptyBlock(base.above()) || !level.isEmptyBlock(base.above(2))) {
+                    continue;
+                }
                 marker.bind(this, base, ZombossTombstone.KINDS[nextTombstone]);
                 AABB space = marker.getBoundingBox().expandTowards(0, -ZombossTombstoneRules.BASE_HEIGHT, 0);
                 if (!level.noCollision(marker, space) || !level.getEntities(marker, space, Entity::isAlive).isEmpty()) continue;
@@ -645,8 +654,8 @@ public final class Zomboss extends Mob {
         }
     }
 
-    private boolean beginEmergence(ServerLevel level, ServerPlayer player) {
-        Vec3 near = player.position().add(random.nextDouble() * 12 - 6, 0, random.nextDouble() * 12 - 6);
+    private boolean beginEmergence(ServerLevel level, LivingEntity target) {
+        Vec3 near = target.position().add(random.nextDouble() * 12 - 6, 0, random.nextDouble() * 12 - 6);
         entrance = retreat.headEntrance(random.nextBoolean(), near);
         headDamageTaken = 0F;
         headRetractingEarly = false;
@@ -662,7 +671,7 @@ public final class Zomboss extends Mob {
         head = MyriadCalamity.ZOMBOSS_PART.get().create(level);
         if (head == null) return false;
         head.bind(this, true);
-        positionHead(player, entrance.outside());
+        positionHead(target, entrance.outside());
         if (!level.addFreshEntity(head)) {
             head = null;
             return false;
@@ -673,17 +682,17 @@ public final class Zomboss extends Mob {
         return true;
     }
 
-    private void elemental(ServerLevel level, ServerPlayer player) {
+    private void elemental(ServerLevel level, LivingEntity target) {
         switch (elementalStage) {
             case RETREAT -> {
-                if (!ZombossCombat.canEmerge(leftLeg.physicalBounds(), rightLeg.physicalBounds()) || !beginEmergence(level, player)) {
+                if (!ZombossCombat.canEmerge(leftLeg.physicalBounds(), rightLeg.physicalBounds()) || !beginEmergence(level, target)) {
                     returnLegs();
                     return;
                 }
                 elementalStage = ElementalStage.HEAD;
                 age = 0;
             }
-            case HEAD -> animateHead(level, player);
+            case HEAD -> animateHead(level, target);
             case RETURN -> end();
         }
     }
@@ -699,7 +708,7 @@ public final class Zomboss extends Mob {
         gaitTick = 0;
     }
 
-    private void animateHead(ServerLevel level, ServerPlayer player) {
+    private void animateHead(ServerLevel level, LivingEntity target) {
         if (head == null || head.isRemoved()) {
             returnLegs();
             return;
@@ -710,7 +719,7 @@ public final class Zomboss extends Mob {
             if (headRetractingEarly) pivot = headRetractFrom;
             pivot = pivot.lerp(entrance.outside(), smooth((age - HEAD_RETRACT) / (double) (HEAD_END - HEAD_RETRACT)));
         }
-        Facing facing = positionHead(player, pivot);
+        Facing facing = positionHead(target, pivot);
         if (age >= HEAD_ENTER - 4 && age < ORB_RELEASE && age % 2 == 0) {
             Vec3 muzzle = facing.muzzle(pivot);
             PixelFx.burst(level, nextBallFire ? Kind.FIRE_BURST : Kind.ICE_SHATTER, muzzle,
@@ -720,12 +729,18 @@ public final class Zomboss extends Mob {
             ZombossProjectile ball = MyriadCalamity.ZOMBOSS_ELEMENTAL_BALL.get().create(level);
             if (ball != null) {
                 Vec3 muzzle = facing.muzzle(pivot);
-                ball.launchBall(this, muzzle, facing.forward(), nextBallFire);
+                Vec3 rollForward = facing.forward();
+                if (rollForward.horizontalDistanceSqr() < 1.0E-4) {
+                    Vec3 towardTarget = target.position().subtract(muzzle).multiply(1, 0, 1);
+                    rollForward = towardTarget.lengthSqr() > 1.0E-4 ? towardTarget : new Vec3(0, 0, 1);
+                }
+                ball.launchBall(this, muzzle, rollForward, nextBallFire);
                 if (level.addFreshEntity(ball)) {
+                    Vec3 launchCenter = ball.getBoundingBox().getCenter();
                     ball.playSound(nextBallFire ? MyriadCalamity.ZOMBOSS_FIREBALL.get() : MyriadCalamity.ZOMBOSS_ICEBALL.get(), 2.6F, 1.0F);
-                    PixelFx.burst(level, nextBallFire ? Kind.FIRE_BURST : Kind.ICE_SHATTER, muzzle,
+                    PixelFx.burst(level, nextBallFire ? Kind.FIRE_BURST : Kind.ICE_SHATTER, launchCenter,
                         9, 1.25, 1.1, .18, .85F, 1.6F, 13, NATIVE, true);
-                    explosion(level, muzzle, 2.3F);
+                    explosion(level, launchCenter, 2.3F);
                 }
             }
         }
@@ -748,11 +763,12 @@ public final class Zomboss extends Mob {
         PixelFx.burst(level, Kind.SMOKE_PUFF, inside, 7, 1.4, .9, .07, .65F, 1.35F, 20, NATIVE, false);
     }
 
-    private Facing positionHead(ServerPlayer player, Vec3 pivot) {
-        Facing facing = Facing.toward(pivot, player.getEyePosition());
+    private Facing positionHead(LivingEntity target, Vec3 pivot) {
+        Facing facing = Facing.toward(pivot, target.getEyePosition());
         head.setYRot(facing.yaw());
         head.setYHeadRot(facing.yaw());
         head.setXRot(facing.pitch());
+        head.syncHeadAngles(facing.yaw(), facing.pitch());
         head.setPos(pivot.subtract(0, ZombossCombat.MOUTH_Y, 0));
         head.setExposed(!headRetractingEarly && head.hasRoomBounds());
         return facing;
@@ -878,6 +894,7 @@ public final class Zomboss extends Mob {
             Facing facing = Facing.toward(fallback.add(0, ZombossCombat.MOUTH_Y, 0), target);
             head.moveTo(fallback.x, fallback.y, fallback.z, facing.yaw(), facing.pitch());
             head.setYHeadRot(facing.yaw());
+            head.syncHeadAngles(facing.yaw(), facing.pitch());
         }
         if (newHead && head != null && !level.addFreshEntity(head)) head = null;
         deathHeadStart = head == null ? fallback : head.position();
@@ -914,7 +931,9 @@ public final class Zomboss extends Mob {
         if (head != null && !head.isRemoved() && deathTick < DEATH_DETONATE_TICK) {
             double progress = smooth(Math.min(1D, deathTick / (double) DEATH_DROP_TICKS));
             Vec3 position = deathHeadStart.lerp(deathHeadTarget, progress);
-            head.setXRot(Mth.lerp((float) progress, deathHeadPitchStart, 16F));
+            float deathPitch = Mth.lerp((float) progress, deathHeadPitchStart, 16F);
+            head.setXRot(deathPitch);
+            head.syncHeadAngles(head.getYRot(), deathPitch);
             head.setPos(position.x, ZombossCombat.deathHeadY(deathTick, deathHeadStart.y), position.z);
         }
         if (deathTick == DEATH_DROP_TICKS) {
@@ -993,7 +1012,11 @@ public final class Zomboss extends Mob {
         private static final EntityDataAccessor<Long> STEP_START = SynchedEntityData.defineId(Part.class, EntityDataSerializers.LONG);
         private static final EntityDataAccessor<Long> DEATH_START = SynchedEntityData.defineId(Part.class, EntityDataSerializers.LONG);
         private static final EntityDataAccessor<Long> RETRACT_START = SynchedEntityData.defineId(Part.class, EntityDataSerializers.LONG);
+        private static final EntityDataAccessor<Float> TARGET_YAW = SynchedEntityData.defineId(Part.class, EntityDataSerializers.FLOAT);
+        private static final EntityDataAccessor<Float> TARGET_PITCH = SynchedEntityData.defineId(Part.class, EntityDataSerializers.FLOAT);
         private Zomboss boss;
+        private boolean clientRotInit;
+        private float clientYaw, clientPrevYaw, clientPitch, clientPrevPitch;
 
         public Part(EntityType<? extends Part> type, Level level) {
             super(type, level);
@@ -1014,6 +1037,8 @@ public final class Zomboss extends Mob {
             this.entityData.define(STEP_START, -1L);
             this.entityData.define(DEATH_START, -1L);
             this.entityData.define(RETRACT_START, -1L);
+            this.entityData.define(TARGET_YAW, 0.0F);
+            this.entityData.define(TARGET_PITCH, 0.0F);
         }
 
         void bind(Zomboss owner, boolean head) {
@@ -1030,6 +1055,18 @@ public final class Zomboss extends Mob {
         void endStep() { entityData.set(STEP_START, -1L); }
         void startDeath() { entityData.set(DEATH_START, level().getGameTime()); }
         void startRetract() { entityData.set(RETRACT_START, level().getGameTime()); }
+        void syncHeadAngles(float yaw, float pitch) {
+            entityData.set(TARGET_YAW, yaw);
+            entityData.set(TARGET_PITCH, pitch);
+        }
+
+        public float renderHeadYaw(float partial) {
+            return clientRotInit ? Mth.rotLerp(partial, clientPrevYaw, clientYaw) : Mth.rotLerp(partial, yRotO, getYRot());
+        }
+
+        public float renderHeadPitch(float partial) {
+            return clientRotInit ? Mth.lerp(partial, clientPrevPitch, clientPitch) : getViewXRot(partial);
+        }
 
         public double retractAge(float partial) {
             long start = entityData.get(RETRACT_START);
@@ -1120,6 +1157,20 @@ public final class Zomboss extends Mob {
             setDeltaMovement(Vec3.ZERO);
             super.tick();
             if (level().isClientSide && isHead()) {
+                float targetYaw = entityData.get(TARGET_YAW);
+                float targetPitch = entityData.get(TARGET_PITCH);
+                if (!clientRotInit) {
+                    clientRotInit = true;
+                    clientYaw = targetYaw;
+                    clientPrevYaw = targetYaw;
+                    clientPitch = targetPitch;
+                    clientPrevPitch = targetPitch;
+                } else {
+                    clientPrevYaw = clientYaw;
+                    clientYaw = Mth.rotLerp(0.42F, clientYaw, targetYaw);
+                    clientPrevPitch = clientPitch;
+                    clientPitch = Mth.lerp(0.42F, clientPitch, targetPitch);
+                }
                 setBoundingBox(makeBoundingBox());
                 if (deathAge(0) >= 0 && tickCount % 2 == 0) deathCrackle();
             }

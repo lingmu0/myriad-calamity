@@ -34,7 +34,16 @@ import net.xuwu.myriadcalamity.entity.CogworkBlade;
 import net.xuwu.myriadcalamity.item.WindingKeyItem;
 import net.xuwu.myriadcalamity.config.MyriadConfig;
 import net.minecraft.world.effect.MobEffect;
+import net.xuwu.myriadcalamity.effect.LunarDrowsinessEffect;
 import net.xuwu.myriadcalamity.effect.RoarMarkEffect;
+import net.xuwu.myriadcalamity.entity.CelestialChampion;
+import net.xuwu.myriadcalamity.entity.CelestialGestaltEntity;
+import net.xuwu.myriadcalamity.entity.CelestialHazardEntity;
+import net.xuwu.myriadcalamity.entity.CelestialOrbCorpseEntity;
+import net.xuwu.myriadcalamity.entity.CelestialSpikeEntity;
+import net.xuwu.myriadcalamity.entity.CelestialTrapEntity;
+import net.xuwu.myriadcalamity.item.CelestialOrbItem;
+import net.xuwu.myriadcalamity.item.EnlightenedCrownItem;
 import net.xuwu.myriadcalamity.entity.YangJian;
 import net.xuwu.myriadcalamity.entity.CelestialHound;
 import net.xuwu.myriadcalamity.entity.TriPointedBlade;
@@ -79,6 +88,7 @@ public final class MyriadCalamity {
     public static final DeferredRegister<SoundEvent> SOUND_EVENTS = DeferredRegister.create(Registries.SOUND_EVENT, ID);
     public static final DeferredRegister<MobEffect> EFFECTS = DeferredRegister.create(Registries.MOB_EFFECT, ID);
     public static final RegistryObject<RoarMarkEffect> ROAR_MARK = EFFECTS.register("roar_mark", RoarMarkEffect::new);
+    public static final RegistryObject<LunarDrowsinessEffect> LUNAR_DROWSINESS = EFFECTS.register("lunar_drowsiness", LunarDrowsinessEffect::new);
     public static final DeferredRegister<Block> BLOCKS=DeferredRegister.create(ForgeRegistries.BLOCKS, ID);
     public static final RegistryObject<DanceAltarBlock> ALTAR=BLOCKS.register("dance_altar",()->new DanceAltarBlock(BlockBehaviour.Properties.of().mapColor(MapColor.COLOR_ORANGE).strength(-1,3600000).sound(SoundType.COPPER).lightLevel(s->9).pushReaction(PushReaction.BLOCK)));
     public static final RegistryObject<ZombossTombstoneBlock> ZOMBOSS_TOMBSTONE_BASE = BLOCKS.register("zomboss_tombstone_base",
@@ -157,10 +167,10 @@ public final class MyriadCalamity {
             .noSave().noSummon().clientTrackingRange(12).updateInterval(1).build(ID + ":zomboss_elemental_ball"));
     public static final RegistryObject<EntityType<MutantZombie>> MUTANT_ZOMBIE = ENTITIES.register("mutant_zombie",
         () -> EntityType.Builder.of(MutantZombie::new, MobCategory.MONSTER).sized(1.8F, 3.2F)
-            .clientTrackingRange(10).build(ID + ":mutant_zombie"));
+            .clientTrackingRange(10).updateInterval(1).build(ID + ":mutant_zombie"));
     public static final RegistryObject<EntityType<MutantSkeleton>> MUTANT_SKELETON = ENTITIES.register("mutant_skeleton",
         () -> EntityType.Builder.of(MutantSkeleton::new, MobCategory.MONSTER).sized(1.2F, 3.6F)
-            .clientTrackingRange(10).build(ID + ":mutant_skeleton"));
+            .clientTrackingRange(10).updateInterval(1).build(ID + ":mutant_skeleton"));
     public static final RegistryObject<EntityType<MutantArrow>> MUTANT_ARROW = ENTITIES.register("mutant_arrow",
         () -> EntityType.Builder.<MutantArrow>of(MutantArrow::new, MobCategory.MISC).noSave().noSummon()
             .clientTrackingRange(8).updateInterval(1).setShouldReceiveVelocityUpdates(false).build(ID + ":mutant_arrow"));
@@ -179,6 +189,24 @@ public final class MyriadCalamity {
     public static final RegistryObject<EntityType<SteveWindCharge>> STEVE_WIND_CHARGE = ENTITIES.register("steve_wind_charge",
         () -> EntityType.Builder.<SteveWindCharge>of(SteveWindCharge::new, MobCategory.MISC).sized(0.35F, 0.35F)
             .noSave().noSummon().clientTrackingRange(10).updateInterval(1).build(ID + ":steve_wind_charge"));
+    public static final RegistryObject<EntityType<CelestialChampion>> CELESTIAL_CHAMPION = ENTITIES.register("celestial_champion",
+        () -> EntityType.Builder.of(CelestialChampion::new, MobCategory.MONSTER).sized(2.4F, 4.2F)
+            .fireImmune().clientTrackingRange(20).updateInterval(1).build(ID + ":celestial_champion"));
+    public static final RegistryObject<EntityType<CelestialSpikeEntity>> CELESTIAL_SPIKE = ENTITIES.register("celestial_spike",
+        () -> EntityType.Builder.<CelestialSpikeEntity>of(CelestialSpikeEntity::new, MobCategory.MISC).sized(1.1F, 2.4F)
+            .fireImmune().clientTrackingRange(16).updateInterval(2).build(ID + ":celestial_spike"));
+    public static final RegistryObject<EntityType<CelestialTrapEntity>> CELESTIAL_TRAP = ENTITIES.register("celestial_trap",
+        () -> EntityType.Builder.<CelestialTrapEntity>of(CelestialTrapEntity::new, MobCategory.MISC).sized(1.0F, 1.8F)
+            .fireImmune().clientTrackingRange(20).updateInterval(1).build(ID + ":celestial_trap"));
+    public static final RegistryObject<EntityType<CelestialGestaltEntity>> CELESTIAL_GESTALT = ENTITIES.register("celestial_gestalt",
+        () -> EntityType.Builder.<CelestialGestaltEntity>of(CelestialGestaltEntity::new, MobCategory.MISC).sized(0.9F, 0.9F)
+            .fireImmune().noSave().noSummon().clientTrackingRange(16).updateInterval(1).build(ID + ":celestial_gestalt"));
+    public static final RegistryObject<EntityType<CelestialHazardEntity>> CELESTIAL_HAZARD = ENTITIES.register("celestial_hazard",
+        () -> EntityType.Builder.<CelestialHazardEntity>of(CelestialHazardEntity::new, MobCategory.MISC).sized(0.5F, 0.5F)
+            .fireImmune().noSave().noSummon().clientTrackingRange(24).updateInterval(1).build(ID + ":celestial_hazard"));
+    public static final RegistryObject<EntityType<CelestialOrbCorpseEntity>> CELESTIAL_ORB_CORPSE = ENTITIES.register("celestial_orb_corpse",
+        () -> EntityType.Builder.<CelestialOrbCorpseEntity>of(CelestialOrbCorpseEntity::new, MobCategory.MISC).sized(1.4F, 1.8F)
+            .fireImmune().clientTrackingRange(16).updateInterval(2).build(ID + ":celestial_orb_corpse"));
     public static final RegistryObject<SoundEvent> DANCER_MUSIC_PHASE2 = music("music.cogwork_dancer_phase2");
     public static final RegistryObject<SoundEvent> DANCER_MUSIC_PHASE3 = music("music.cogwork_dancer_phase3");
     public static final RegistryObject<SoundEvent> DANCER_MUSIC_PHASE4 = music("music.cogwork_dancer_phase4");
@@ -216,6 +244,31 @@ public final class MyriadCalamity {
     public static final RegistryObject<SoundEvent> ZOMBOSS_TOMBSTONE_RISE = music("entity.zomboss.tombstone");
     public static final RegistryObject<SoundEvent> ZOMBOSS_HURT = music("entity.zomboss.hurt");
     public static final RegistryObject<SoundEvent> ZOMBOSS_DEFEAT = music("entity.zomboss.defeat");
+    public static final RegistryObject<SoundEvent> CELESTIAL_MUSIC_PHASE1 = music("music.celestial_champion_phase1");
+    public static final RegistryObject<SoundEvent> CELESTIAL_MUSIC_PHASE2 = music("music.celestial_champion_phase2");
+    public static final RegistryObject<SoundEvent> CELESTIAL_MUSIC_PHASE3 = music("music.celestial_champion_phase3");
+    public static final RegistryObject<SoundEvent> CELESTIAL_FALL_PRE = music("entity.celestial_champion.fall_pre");
+    public static final RegistryObject<SoundEvent> CELESTIAL_P1_SPAWN = music("entity.celestial_champion.p1_spawn");
+    public static final RegistryObject<SoundEvent> CELESTIAL_P2_SPAWN = music("entity.celestial_champion.p2_spawn");
+    public static final RegistryObject<SoundEvent> CELESTIAL_P3_SPAWN = music("entity.celestial_champion.p3_spawn");
+    public static final RegistryObject<SoundEvent> CELESTIAL_P1_DEATH = music("entity.celestial_champion.p1_death");
+    public static final RegistryObject<SoundEvent> CELESTIAL_P2_DEATH = music("entity.celestial_champion.p2_death");
+    public static final RegistryObject<SoundEvent> CELESTIAL_P3_DEATH = music("entity.celestial_champion.p3_death");
+    public static final RegistryObject<SoundEvent> CELESTIAL_SLAM = music("entity.celestial_champion.ground_slam");
+    public static final RegistryObject<SoundEvent> CELESTIAL_ROLL_BOUNCE = music("entity.celestial_champion.roll_bounce");
+    public static final RegistryObject<SoundEvent> CELESTIAL_SHIELD = music("entity.celestial_champion.shield");
+    public static final RegistryObject<SoundEvent> CELESTIAL_STEP = music("entity.celestial_champion.step");
+    public static final RegistryObject<SoundEvent> CELESTIAL_CHOP = music("entity.celestial_champion.chop_hit");
+    public static final RegistryObject<SoundEvent> CELESTIAL_SPIKE_PRE = music("entity.celestial_champion.spike_pre");
+    public static final RegistryObject<SoundEvent> CELESTIAL_SPIKE_ERUPT = music("entity.celestial_champion.spike_erupt");
+    public static final RegistryObject<SoundEvent> CELESTIAL_SPIN = music("entity.celestial_champion.spin_attack");
+    public static final RegistryObject<SoundEvent> CELESTIAL_SUMMON = music("entity.celestial_champion.summon");
+    public static final RegistryObject<SoundEvent> CELESTIAL_SPELL_CAST = music("entity.celestial_champion.spell_cast");
+    public static final RegistryObject<SoundEvent> CELESTIAL_STAB = music("entity.celestial_champion.stab");
+    public static final RegistryObject<SoundEvent> CELESTIAL_BEAM = music("entity.celestial_champion.beam");
+    public static final RegistryObject<SoundEvent> CELESTIAL_SKYBEAM = music("entity.celestial_champion.skybeam");
+    public static final RegistryObject<SoundEvent> CELESTIAL_TRAP_PULSE = music("entity.celestial_champion.trap_pulse");
+    public static final RegistryObject<SoundEvent> CELESTIAL_SCREAM = music("entity.celestial_champion.scream");
     public static final RegistryObject<Item> CORE = ITEMS.register("cogwork_heart", () -> new Item(new Item.Properties().rarity(Rarity.RARE)));
     public static final RegistryObject<WindingKeyItem> KEY = ITEMS.register("winding_key", () -> new WindingKeyItem(new Item.Properties().stacksTo(16).rarity(Rarity.EPIC)));
     public static final RegistryObject<ForgeSpawnEggItem> EGG = ITEMS.register("cogwork_dancer_spawn_egg",
@@ -234,6 +287,12 @@ public final class MyriadCalamity {
     public static final RegistryObject<ChallengeLetterItem> CHALLENGE_LETTER = ITEMS.register("challenge_letter",
         () -> new ChallengeLetterItem(new Item.Properties().stacksTo(1).rarity(Rarity.EPIC)));
     public static final RegistryObject<LanBroadcastItem> LAN_BROADCAST = ITEMS.register("lan_broadcast", LanBroadcastItem::new);
+    public static final RegistryObject<CelestialOrbItem> CELESTIAL_ORB = ITEMS.register("celestial_orb", CelestialOrbItem::new);
+    public static final RegistryObject<EnlightenedCrownItem> ENLIGHTENED_CROWN = ITEMS.register("enlightened_crown", EnlightenedCrownItem::new);
+    public static final RegistryObject<Item> MOONGLASS_SHARD = ITEMS.register("moonglass_shard", () -> new Item(new Item.Properties().rarity(Rarity.UNCOMMON)));
+    public static final RegistryObject<Item> CHARGED_MOONGLASS = ITEMS.register("charged_moonglass", () -> new Item(new Item.Properties().rarity(Rarity.RARE)));
+    public static final RegistryObject<ForgeSpawnEggItem> CELESTIAL_CHAMPION_EGG = ITEMS.register("celestial_champion_spawn_egg",
+        () -> new ForgeSpawnEggItem(CELESTIAL_CHAMPION, 0x4D5B6D, 0x9EC2A8, new Item.Properties()));
     public static final RegistryObject<DebugProjectileStickItem> DEBUG_PROJECTILE_STICK = ITEMS.register("debug_projectile_stick",
         () -> new DebugProjectileStickItem(new Item.Properties().stacksTo(1)));
     public static final RegistryObject<ForgeSpawnEggItem> MUTANT_ZOMBIE_EGG = ITEMS.register("mutant_zombie_spawn_egg",
@@ -256,15 +315,41 @@ public final class MyriadCalamity {
     public static final RegistryObject<CreativeModeTab> TAB = TABS.register("main", () -> CreativeModeTab.builder()
         .title(Component.translatable("itemGroup." + ID)).icon(() -> KEY.get().getDefaultInstance())
         .displayItems((p, output) -> {
-            output.accept(KEY.get()); output.accept(EGG.get()); output.accept(CORE.get());
-            output.accept(CLOUD_TALISMAN.get()); output.accept(YANG_JIAN_EGG.get()); output.accept(DIVINE_SIGIL.get());
-            output.accept(EVERBLOSSOM_BRANCH.get()); output.accept(DIVINE_DRAGON_EGG.get()); output.accept(DIVINE_DRAGON_TEARS.get());
+            // 1. Boss 召唤物与战书
+            output.accept(KEY.get());
+            output.accept(CLOUD_TALISMAN.get());
+            output.accept(EVERBLOSSOM_BRANCH.get());
             output.accept(CHALLENGE_LETTER.get());
             output.accept(LAN_BROADCAST.get());
-            output.accept(DEBUG_PROJECTILE_STICK.get());
+            output.accept(CELESTIAL_ORB.get());
+
+            // 2. Boss 与突变怪物刷怪蛋
+            output.accept(EGG.get());
+            output.accept(YANG_JIAN_EGG.get());
+            output.accept(DIVINE_DRAGON_EGG.get());
+            output.accept(STEVE_SPAWN_EGG.get());
+            output.accept(CELESTIAL_CHAMPION_EGG.get());
             output.accept(MUTANT_ZOMBIE_EGG.get());
             output.accept(MUTANT_SKELETON_EGG.get());
-            output.accept(STEVE_SPAWN_EGG.get());
+
+            // 3. Boss 装备与核心掉落物
+            output.accept(ENLIGHTENED_CROWN.get());
+            output.accept(CORE.get());
+            output.accept(DIVINE_SIGIL.get());
+            output.accept(DIVINE_DRAGON_TEARS.get());
+            output.accept(MOONGLASS_SHARD.get());
+            output.accept(CHARGED_MOONGLASS.get());
+
+            // 4. 突变僵尸与突变骷髅专属装备及骸骨部件
+            output.accept(HULK_HAMMER.get());
+            output.accept(MUTANT_SKELETON_SKULL.get());
+            output.accept(MUTANT_SKELETON_RIB.get());
+            output.accept(MUTANT_SKELETON_SHOULDER_PAD.get());
+            output.accept(MUTANT_SKELETON_PELVIS.get());
+            output.accept(MUTANT_SKELETON_LIMB.get());
+
+            // 5. 调试工具
+            output.accept(DEBUG_PROJECTILE_STICK.get());
         }).build());
 
     // Forge 1.20.1 loads mods through a no-argument constructor and hands out the bus here.
@@ -294,6 +379,7 @@ public final class MyriadCalamity {
         event.put(MUTANT_ZOMBIE.get(), MutantZombie.registerAttributes().build());
         event.put(MUTANT_SKELETON.get(), MutantSkeleton.registerAttributes().build());
         event.put(STEVE.get(), SteveBoss.attributes().build());
+        event.put(CELESTIAL_CHAMPION.get(), CelestialChampion.createAttributes().build());
     }
     private static RegistryObject<SoundEvent> music(String path) {
         return SOUND_EVENTS.register(path, () -> SoundEvent.createVariableRangeEvent(id(path)));

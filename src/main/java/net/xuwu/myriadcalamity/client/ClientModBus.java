@@ -1,9 +1,12 @@
 package net.xuwu.myriadcalamity.client;
 
+import java.io.IOException;
 import net.minecraft.client.renderer.entity.ThrownItemRenderer;
+import net.minecraft.client.renderer.entity.player.PlayerRenderer;
 import net.minecraftforge.api.distmarker.Dist;
 import net.minecraftforge.client.event.EntityRenderersEvent;
 import net.minecraftforge.client.event.RegisterDimensionSpecialEffectsEvent;
+import net.minecraftforge.client.event.RegisterShadersEvent;
 import net.minecraftforge.eventbus.api.SubscribeEvent;
 import net.minecraftforge.fml.common.Mod;
 import net.xuwu.myriadcalamity.MyriadCalamity;
@@ -57,6 +60,26 @@ public final class ClientModBus {
         event.registerEntityRenderer(MyriadCalamity.STEVE_HOOK.get(), SteveFishingHookRenderer::new);
         event.registerEntityRenderer(MyriadCalamity.STEVE_PEARL.get(), ThrownItemRenderer::new);
         event.registerEntityRenderer(MyriadCalamity.STEVE_WIND_CHARGE.get(), SteveWindChargeRenderer::new);
+        event.registerEntityRenderer(MyriadCalamity.CELESTIAL_CHAMPION.get(), CelestialChampionRenderer::new);
+        event.registerEntityRenderer(MyriadCalamity.CELESTIAL_SPIKE.get(), CelestialChampionRenderer.SpikeRenderer::new);
+        event.registerEntityRenderer(MyriadCalamity.CELESTIAL_TRAP.get(), CelestialChampionRenderer.TrapRenderer::new);
+        event.registerEntityRenderer(MyriadCalamity.CELESTIAL_GESTALT.get(), CelestialChampionRenderer.GestaltRenderer::new);
+        event.registerEntityRenderer(MyriadCalamity.CELESTIAL_HAZARD.get(), CelestialChampionRenderer.HazardRenderer::new);
+        event.registerEntityRenderer(MyriadCalamity.CELESTIAL_ORB_CORPSE.get(), CelestialChampionRenderer.OrbCorpseRenderer::new);
+    }
+
+    @SubscribeEvent
+    public static void addPlayerLayers(EntityRenderersEvent.AddLayers event) {
+        for (String skin : event.getSkins()) {
+            if (event.getSkin(skin) instanceof PlayerRenderer renderer) {
+                renderer.addLayer(new EnlightenedCrownLayer(renderer));
+            }
+        }
+    }
+
+    @SubscribeEvent
+    public static void registerShaders(RegisterShadersEvent event) throws IOException {
+        CelestialFlameShader.register(event);
     }
 
     @SubscribeEvent

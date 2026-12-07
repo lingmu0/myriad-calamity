@@ -22,6 +22,11 @@ public final class MyriadConfig {
     public static final double DEFAULT_ZOMBOSS_DAMAGE = 12.0D;
     public static final double DEFAULT_ZOMBOSS_SUMMON_HEALTH_MULTIPLIER = 1.0D;
     public static final double DEFAULT_ZOMBOSS_SUMMON_DAMAGE_MULTIPLIER = 1.0D;
+    public static final double DEFAULT_CELESTIAL_HEALTH = 1200.0D;
+    public static final double DEFAULT_CELESTIAL_DAMAGE = 10.0D;
+    public static final boolean DEFAULT_CELESTIAL_GRIEFING = false;
+    public static final boolean DEFAULT_CELESTIAL_SHOW_INDICATORS = false;
+    public static final boolean DEFAULT_CELESTIAL_GENERATE_PLATFORM = true;
     public static final ForgeConfigSpec SPEC;
     public static final ForgeConfigSpec.DoubleValue DANCER_HEALTH;
     public static final ForgeConfigSpec.DoubleValue DANCER_DAMAGE;
@@ -46,6 +51,11 @@ public final class MyriadConfig {
     public static final ForgeConfigSpec.DoubleValue STEVE_HEALTH;
     public static final ForgeConfigSpec.DoubleValue STEVE_DAMAGE;
     public static final ForgeConfigSpec.BooleanValue STEVE_BLOCK_PLACEMENT;
+    public static final ForgeConfigSpec.DoubleValue CELESTIAL_HEALTH;
+    public static final ForgeConfigSpec.DoubleValue CELESTIAL_DAMAGE;
+    public static final ForgeConfigSpec.BooleanValue CELESTIAL_GRIEFING;
+    public static final ForgeConfigSpec.BooleanValue CELESTIAL_SHOW_INDICATORS;
+    public static final ForgeConfigSpec.BooleanValue CELESTIAL_GENERATE_PLATFORM;
 
     static {
         ForgeConfigSpec.Builder builder = new ForgeConfigSpec.Builder();
@@ -106,6 +116,18 @@ public final class MyriadConfig {
         STEVE_BLOCK_PLACEMENT = builder.comment("Allow Steve to place and automatically restore temporary combat terrain.")
             .define("steveBlockPlacement", true);
         builder.pop();
+        builder.push("celestialChampion");
+        CELESTIAL_HEALTH = builder.comment("Total health across all three Celestial Champion phases (split 320 / 400 / 480 at default 1200).")
+            .defineInRange("health", DEFAULT_CELESTIAL_HEALTH, 30.0D, 1_000_000.0D);
+        CELESTIAL_DAMAGE = builder.comment("Base attack damage for Celestial Champion (uniform 1.0x scaling across all mobs and players).")
+            .defineInRange("damage", DEFAULT_CELESTIAL_DAMAGE, 0.1D, 1_000.0D);
+        CELESTIAL_GRIEFING = builder.comment("Allow Celestial Champion's rolls and lunar lasers to break world blocks. Defaults to false (only breaks its own spikes/traps).")
+            .define("griefing", DEFAULT_CELESTIAL_GRIEFING);
+        CELESTIAL_SHOW_INDICATORS = builder.comment("Show ground telegraph warning shapes for Celestial Champion's Phase 1 rolls/tantrum and Phase 3 straight/sweeping lasers. Defaults to false (active attack VFX still render).")
+            .define("showAttackIndicators", DEFAULT_CELESTIAL_SHOW_INDICATORS);
+        CELESTIAL_GENERATE_PLATFORM = builder.comment("Generate a compact lunar ground battle platform sweeping toward the summoner when Celestial Champion is summoned via Celestial Orb. Defaults to true.")
+            .define("generateLunarPlatform", DEFAULT_CELESTIAL_GENERATE_PLATFORM);
+        builder.pop();
         SPEC = builder.build();
     }
 
@@ -150,6 +172,14 @@ public final class MyriadConfig {
     public static float steveHealth() { return configuredFloat(STEVE_HEALTH); }
     public static float steveDamage() { return configuredFloat(STEVE_DAMAGE); }
     public static boolean steveBlockPlacement() { return !SPEC.isLoaded() || STEVE_BLOCK_PLACEMENT.get(); }
+    public static float celestialChampionHealth() { return configuredFloat(CELESTIAL_HEALTH); }
+    public static float celestialChampionDamage() { return configuredFloat(CELESTIAL_DAMAGE); }
+    public static float scaleCelestialDamage(float normalDamage) {
+        return normalDamage * (celestialChampionDamage() / (float) DEFAULT_CELESTIAL_DAMAGE);
+    }
+    public static boolean celestialChampionGriefing() { return SPEC.isLoaded() && CELESTIAL_GRIEFING.get(); }
+    public static boolean showCelestialAttackIndicators() { return SPEC.isLoaded() && CELESTIAL_SHOW_INDICATORS.get(); }
+    public static boolean generateCelestialLunarPlatform() { return !SPEC.isLoaded() || CELESTIAL_GENERATE_PLATFORM.get(); }
 
     private static float configuredFloat(ForgeConfigSpec.DoubleValue value) {
         return (SPEC.isLoaded() ? value.get() : value.getDefault()).floatValue();

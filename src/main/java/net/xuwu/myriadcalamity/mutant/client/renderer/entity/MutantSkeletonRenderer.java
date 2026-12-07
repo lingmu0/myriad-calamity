@@ -68,7 +68,10 @@ public class MutantSkeletonRenderer extends EntityRenderer<MutantSkeleton> {
         modelSpace.mulPose(Axis.YP.rotationDegrees(180.0F - bodyYaw));
         float extraYawRad = applyHeadLook ? -netHeadYaw * Mth.DEG_TO_RAD : 0.0F;
         float extraPitchRad = applyHeadLook ? -headPitch * Mth.DEG_TO_RAD : 0.0F;
-        ZombossGeoRenderer.render("mutant_skeleton", "mutant_skeleton", clip, seconds,
+        float clockTicks = entity.tickCount + partialTick;
+        float blendTicks = clip.equals("idle") || clip.equals("walk") ? 5.0F : 3.0F;
+        ZombossGeoRenderer.render(entity, clip, clockTicks, blendTicks,
+            "mutant_skeleton", "mutant_skeleton", clip, seconds,
             poseStack, modelSpace, buffer, null, packedLight, overlay, 0xFFFFFFFF,
             null, extraYawRad, extraPitchRad);
     }

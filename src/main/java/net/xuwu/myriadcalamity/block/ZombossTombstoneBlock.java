@@ -21,7 +21,10 @@ public final class ZombossTombstoneBlock extends Block {
 
     @Override
     public void tick(BlockState state, ServerLevel level, BlockPos pos, RandomSource random) {
-        if (ZombossArena.hasTombstoneBase(level, pos)) level.scheduleTick(pos, this, 40);
-        else level.removeBlock(pos, false);
+        if (ZombossArena.hasTombstoneBase(level, pos) && ZombossArena.hasSolidTombstoneSupport(level, pos)) {
+            level.scheduleTick(pos, this, 40);
+        } else {
+            level.removeBlock(pos, false);
+        }
     }
 }
